@@ -1,0 +1,544 @@
+diff -ruN orig-copy/NOTICE-MILAAN.md nodedr-restaurant-pos-master/NOTICE-MILAAN.md
+--- orig-copy/NOTICE-MILAAN.md	1970-01-01 00:00:00.000000000 +0000
++++ nodedr-restaurant-pos-master/NOTICE-MILAAN.md	2026-10-27 10:18:53.265133587 +0000
+@@ -0,0 +1,10 @@
++# Milaan Tech fork notice
++
++This software is a modified version of **Nodedr OrderRestro**
++(https://github.com/Raktim94/nodedr-restaurant-pos), Copyright (C) Nodedr Infotech Private
++Limited and Raktim Ranjit, licensed under the GNU AGPL v3 (see LICENSE).
++
++Modified by Milaan Tech: user-visible rebranding (product name, footer, receipts, manifest).
++Original copyright and license notices are retained as required by AGPL-3.0 §4–5.
++If you run this as a network service, AGPL-3.0 §13 requires offering your users the source
++of the exact version you run — keep `BRAND.sourceUrl` (apps/web/lib/brand.ts) pointing at it.
+diff -ruN orig-copy/apps/backend/src/modules/orders/escpos-receipt.ts nodedr-restaurant-pos-master/apps/backend/src/modules/orders/escpos-receipt.ts
+--- orig-copy/apps/backend/src/modules/orders/escpos-receipt.ts	2026-10-27 10:18:45.065565643 +0000
++++ nodedr-restaurant-pos-master/apps/backend/src/modules/orders/escpos-receipt.ts	2026-10-27 10:18:45.925198018 +0000
+@@ -371,7 +371,7 @@
+   profile: PrinterProfile = resolveProfile(),
+ ): Buffer {
+   const w = new EscposWriter(profile);
+-  w.text('Nodedr OrderRestro', { align: 'center', bold: true, size: 'big' });
++  w.text('Milaan POS', { align: 'center', bold: true, size: 'big' });
+   w.text('Printer test OK', { align: 'center' });
+   w.rule();
+   const ruler = '1234567890'.repeat(7).slice(0, profile.columns);
+diff -ruN orig-copy/apps/backend/src/modules/reports/export.ts nodedr-restaurant-pos-master/apps/backend/src/modules/reports/export.ts
+--- orig-copy/apps/backend/src/modules/reports/export.ts	2026-10-27 10:18:45.066464528 +0000
++++ nodedr-restaurant-pos-master/apps/backend/src/modules/reports/export.ts	2026-10-27 10:18:45.928438789 +0000
+@@ -33,7 +33,7 @@
+   subtitle: string,
+ ): Promise<Buffer> {
+   const wb = new ExcelJS.Workbook();
+-  wb.creator = 'NodeDR OrderRestro';
++  wb.creator = 'Milaan POS';
+   const ws = wb.addWorksheet(r.title.slice(0, 31));
+   ws.addRow([r.title]).font = { bold: true, size: 14 };
+   ws.addRow([subtitle]).font = { color: { argb: 'FF666666' } };
+diff -ruN orig-copy/apps/backend/src/modules/reports/report-schedules.service.ts nodedr-restaurant-pos-master/apps/backend/src/modules/reports/report-schedules.service.ts
+--- orig-copy/apps/backend/src/modules/reports/report-schedules.service.ts	2026-10-27 10:18:45.066514811 +0000
++++ nodedr-restaurant-pos-master/apps/backend/src/modules/reports/report-schedules.service.ts	2026-10-27 10:18:45.929050337 +0000
+@@ -130,7 +130,7 @@
+       s.recipients.map((to_) => ({
+         to: to_,
+         subject,
+-        text: `Your scheduled ${result.title} report for ${from} to ${to} is attached.\n\nSent by NodeDR OrderRestro.`,
++        text: `Your scheduled ${result.title} report for ${from} to ${to} is attached.\n\nSent by Milaan POS.`,
+         attachments: [
+           {
+             filename: `${s.reportKey}_${from}_${to}.${t.ext}`,
+diff -ruN orig-copy/apps/backend/src/modules/webhooks/webhooks.service.ts nodedr-restaurant-pos-master/apps/backend/src/modules/webhooks/webhooks.service.ts
+--- orig-copy/apps/backend/src/modules/webhooks/webhooks.service.ts	2026-10-27 10:18:45.067456467 +0000
++++ nodedr-restaurant-pos-master/apps/backend/src/modules/webhooks/webhooks.service.ts	2026-10-27 10:18:45.929133755 +0000
+@@ -224,7 +224,7 @@
+         payload: {
+           event: 'test',
+           createdAt: new Date().toISOString(),
+-          data: { message: 'Hello from OrderRestro' },
++          data: { message: 'Hello from Milaan POS' },
+         },
+       },
+     });
+diff -ruN orig-copy/apps/web/app/(dashboard)/settings/api-keys/page.tsx nodedr-restaurant-pos-master/apps/web/app/(dashboard)/settings/api-keys/page.tsx
+--- orig-copy/apps/web/app/(dashboard)/settings/api-keys/page.tsx	2026-10-27 10:18:45.069235011 +0000
++++ nodedr-restaurant-pos-master/apps/web/app/(dashboard)/settings/api-keys/page.tsx	2026-10-27 10:18:45.847093553 +0000
+@@ -153,7 +153,7 @@
+         <div>
+           <h2 className="text-[18px] font-medium text-foreground">Integration API keys</h2>
+           <p className="text-sm text-muted-foreground">
+-            Credentials for an external website or system to use OrderRestro as a backend — browse the menu, place
++            Credentials for an external website or system to use Milaan POS as a backend — browse the menu, place
+             orders, and book tables for a location. Not tied to any staff account.
+           </p>
+         </div>
+diff -ruN orig-copy/apps/web/app/(dashboard)/settings/page.tsx nodedr-restaurant-pos-master/apps/web/app/(dashboard)/settings/page.tsx
+--- orig-copy/apps/web/app/(dashboard)/settings/page.tsx	2026-10-27 10:18:45.069437282 +0000
++++ nodedr-restaurant-pos-master/apps/web/app/(dashboard)/settings/page.tsx	2026-10-27 10:18:45.843197439 +0000
+@@ -305,7 +305,7 @@
+                 </button>
+               )}
+               <p className="text-xs text-muted-foreground">
+-                Shows in the app sidebar and login screen instead of the OrderRestro mark.
++                Shows in the app sidebar and login screen instead of the Milaan POS mark.
+                 Square, at least 256×256px, PNG with a transparent background works best.
+               </p>
+             </div>
+diff -ruN orig-copy/apps/web/app/(dashboard)/settings/verifactu/page.tsx nodedr-restaurant-pos-master/apps/web/app/(dashboard)/settings/verifactu/page.tsx
+--- orig-copy/apps/web/app/(dashboard)/settings/verifactu/page.tsx	2026-10-27 10:18:45.069633775 +0000
++++ nodedr-restaurant-pos-master/apps/web/app/(dashboard)/settings/verifactu/page.tsx	2026-10-27 10:18:45.854030627 +0000
+@@ -54,7 +54,7 @@
+       </div>
+ 
+       <div role="note" className="rounded-xl border border-border bg-muted/40 p-4 text-sm">
+-        <strong>Implemented, not certified.</strong> OrderRestro has not been run against the live AEAT portal and NODEDR has not issued
++        <strong>Implemented, not certified.</strong> Milaan POS has not been run against the live AEAT portal and NODEDR has not issued
+         its Declaración Responsable. Test with AEAT&rsquo;s pre-production portal and ask your gestor before relying on it.
+       </div>
+ 
+diff -ruN orig-copy/apps/web/app/docs/accessibility/page.tsx nodedr-restaurant-pos-master/apps/web/app/docs/accessibility/page.tsx
+--- orig-copy/apps/web/app/docs/accessibility/page.tsx	2026-10-27 10:18:45.069899653 +0000
++++ nodedr-restaurant-pos-master/apps/web/app/docs/accessibility/page.tsx	2026-10-27 10:18:45.869843221 +0000
+@@ -2,8 +2,8 @@
+ import { DocList, DocPage, DocSection } from "@/components/marketing/doc-page";
+ 
+ export const metadata: Metadata = {
+-  title: "Accessibility statement — Nodedr OrderRestro",
+-  description: "OrderRestro's accessibility conformance target, testing methodology, and known gaps.",
++  title: "Accessibility statement — Milaan POS",
++  description: "Milaan POS's accessibility conformance target, testing methodology, and known gaps.",
+ };
+ 
+ export default function AccessibilityPage() {
+@@ -11,7 +11,7 @@
+     <DocPage title="Accessibility statement" updated="15 August 2026">
+       <DocSection heading="Our target">
+         <p>
+-          Nodedr OrderRestro targets{" "}
++          Milaan POS targets{" "}
+           <strong className="text-foreground">WCAG 2.1 Level AA</strong> across
+           this marketing site and the product application (POS, dashboard,
+           kitchen display, settings). This is the standard referenced by
+@@ -92,7 +92,7 @@
+           If you encounter an accessibility barrier anywhere in this product,
+           please open an issue on{" "}
+           <a
+-            href="https://github.com/Raktim94/nodedr-restaurant-pos/issues"
++            href="https://github.com/YOUR-ORG/milaan-pos/issues"
+             className="text-primary underline underline-offset-4"
+           >
+             GitHub
+diff -ruN orig-copy/apps/web/app/docs/api/page.tsx nodedr-restaurant-pos-master/apps/web/app/docs/api/page.tsx
+--- orig-copy/apps/web/app/docs/api/page.tsx	2026-10-27 10:18:45.069927742 +0000
++++ nodedr-restaurant-pos-master/apps/web/app/docs/api/page.tsx	2026-10-27 10:18:45.875388077 +0000
+@@ -2,9 +2,9 @@
+ import { DocList, DocPage, DocSection } from "@/components/marketing/doc-page";
+ 
+ export const metadata: Metadata = {
+-  title: "API & MCP — Nodedr OrderRestro",
++  title: "API & MCP — Milaan POS",
+   description:
+-    "Connect an AI client via MCP, or use OrderRestro as a backend for your own website: browse the menu, place orders, and book tables through a scoped API key.",
++    "Connect an AI client via MCP, or use Milaan POS as a backend for your own website: browse the menu, place orders, and book tables through a scoped API key.",
+ };
+ 
+ function Code({ children }: { children: string }) {
+@@ -20,7 +20,7 @@
+     <DocPage title="API &amp; MCP" updated="20 August 2026">
+       <DocSection heading="Two ways to connect">
+         <p>
+-          OrderRestro exposes two separate integrations, each with its own kind of API key, both managed from{" "}
++          Milaan POS exposes two separate integrations, each with its own kind of API key, both managed from{" "}
+           <strong className="text-foreground">Settings &gt; API Keys</strong> once you&rsquo;re signed in:
+         </p>
+         <DocList
+@@ -34,7 +34,7 @@
+             </>,
+             <>
+               <strong className="text-foreground">Integration API</strong> — a plain REST API for your own
+-              website&rsquo;s backend to use OrderRestro directly: browse the menu, place orders, and book tables for
++              website&rsquo;s backend to use Milaan POS directly: browse the menu, place orders, and book tables for
+               a location you choose. Not tied to any staff account — you grant it only the permissions it needs.
+             </>,
+           ]}
+@@ -65,7 +65,7 @@
+       <DocSection heading="Integration API">
+         <p>
+           Base URL: <code className="rounded bg-card px-1.5 py-0.5 text-foreground">https://your-domain/api/v1/integrations</code>. This
+-          is meant for server-to-server calls — your website&rsquo;s own backend calling OrderRestro, not embedding
++          is meant for server-to-server calls — your website&rsquo;s own backend calling Milaan POS, not embedding
+           the key in browser JavaScript.
+         </p>
+         <Code>{`GET  /locations                              (scope: locations:read)
+@@ -111,7 +111,7 @@
+         <p>
+           For the complete endpoint reference, error codes, and rate limits, see{" "}
+           <a
+-            href="https://github.com/Raktim94/nodedr-restaurant-pos/blob/main/docs/integrations-api.md"
++            href="https://github.com/YOUR-ORG/milaan-pos/blob/main/docs/integrations-api.md"
+             className="text-primary underline underline-offset-4"
+           >
+             docs/integrations-api.md
+diff -ruN orig-copy/apps/web/app/docs/compliance-india/page.tsx nodedr-restaurant-pos-master/apps/web/app/docs/compliance-india/page.tsx
+--- orig-copy/apps/web/app/docs/compliance-india/page.tsx	2026-10-27 10:18:45.069957816 +0000
++++ nodedr-restaurant-pos-master/apps/web/app/docs/compliance-india/page.tsx	2026-10-27 10:18:45.864003563 +0000
+@@ -2,8 +2,8 @@
+ import { DocList, DocPage, DocSection } from "@/components/marketing/doc-page";
+ 
+ export const metadata: Metadata = {
+-  title: "India compliance notes — Nodedr OrderRestro",
+-  description: "How OrderRestro's architecture relates to Indian data-protection, IT, and consumer-protection law.",
++  title: "India compliance notes — Milaan POS",
++  description: "How Milaan POS's architecture relates to Indian data-protection, IT, and consumer-protection law.",
+ };
+ 
+ export default function ComplianceIndiaPage() {
+@@ -11,7 +11,7 @@
+     <DocPage title="India compliance notes" updated="15 August 2026">
+       <DocSection heading="This is not legal advice">
+         <p>
+-          This page explains how OrderRestro is built with reference to
++          This page explains how Milaan POS is built with reference to
+           Indian law, so a restaurant operator deploying it can have an
+           informed conversation with their own advisor — it is not a legal
+           opinion, a certification, or a substitute for review by a
+@@ -24,9 +24,9 @@
+ 
+       <DocSection heading="Who is the &ldquo;data fiduciary&rdquo;?">
+         <p>
+-          OrderRestro is self-hosted software, not a cloud service Nodedr
++          Milaan POS is self-hosted software, not a cloud service Nodedr
+           Infotech operates on your behalf. When a restaurant deploys
+-          OrderRestro on its own server, <strong className="text-foreground">
++          Milaan POS on its own server, <strong className="text-foreground">
+           that restaurant is the Data Fiduciary</strong> under the Digital
+           Personal Data Protection Act, 2023 (DPDP Act) for the customer and
+           staff personal data it collects through the app — the same way a
+@@ -43,7 +43,7 @@
+           rights to access, correct, and erase their personal data, and
+           requires Data Fiduciaries to collect only what&rsquo;s needed for
+           a stated purpose, retain it no longer than necessary, and provide
+-          a grievance-redressal channel. OrderRestro&rsquo;s data model and
++          a grievance-redressal channel. Milaan POS&rsquo;s data model and
+           controls that a deploying restaurant can use to meet these:
+         </p>
+         <DocList
+@@ -51,11 +51,11 @@
+             "Customer records (name, phone, order/visit history, loyalty points) are editable and deletable by any staff member with the customers.manage permission — supporting correction and erasure requests.",
+             "Only the data fields actually used by POS/CRM/loyalty features are collected — no speculative profile fields.",
+             "Role-based access control restricts who on staff can view customer contact details and order history, supporting a purpose-limitation and least-privilege posture.",
+-            "Every table/order/session is scoped to the restaurant that created it — verified during a security audit that one restaurant's staff cannot query another restaurant's customer data, relevant if you run OrderRestro for multiple outlets on shared infrastructure.",
++            "Every table/order/session is scoped to the restaurant that created it — verified during a security audit that one restaurant's staff cannot query another restaurant's customer data, relevant if you run Milaan POS for multiple outlets on shared infrastructure.",
+           ]}
+         />
+         <p>
+-          What OrderRestro does <em>not</em> provide out of the box: a
++          What Milaan POS does <em>not</em> provide out of the box: a
+           built-in consent-capture flow, an automated data-retention/deletion
+           schedule, or a hosted grievance-officer contact form — these are
+           organizational obligations the deploying restaurant (as Data
+@@ -97,14 +97,14 @@
+ 
+       <DocSection heading="GST invoicing (CGST Rules, Rule 46)">
+         <p>
+-          Receipts generated by OrderRestro display the branch&rsquo;s
++          Receipts generated by Milaan POS display the branch&rsquo;s
+           GSTIN (when configured in Settings), an itemized CGST/SGST
+           breakup, and a per-order invoice/order number. Whether your
+           specific invoice numbering and layout fully satisfies Rule 46 of
+           the CGST Rules, 2017 for your registration and turnover bracket
+           (e.g. sequential numbering per financial year, HSN/SAC code
+           requirements at your turnover level) is something to confirm with
+-          your chartered accountant before relying on OrderRestro receipts
++          your chartered accountant before relying on Milaan POS receipts
+           as your sole tax-invoice record — this software generates a
+           receipt in the right shape, it does not itself certify GST
+           compliance for your specific registration.
+@@ -129,7 +129,7 @@
+           For questions about this software&rsquo;s architecture or
+           security posture, open an issue on{" "}
+           <a
+-            href="https://github.com/Raktim94/nodedr-restaurant-pos/issues"
++            href="https://github.com/YOUR-ORG/milaan-pos/issues"
+             className="text-primary underline underline-offset-4"
+           >
+             GitHub
+diff -ruN orig-copy/apps/web/app/docs/page.tsx nodedr-restaurant-pos-master/apps/web/app/docs/page.tsx
+--- orig-copy/apps/web/app/docs/page.tsx	2026-10-27 10:18:45.069976599 +0000
++++ nodedr-restaurant-pos-master/apps/web/app/docs/page.tsx	2026-10-27 10:18:45.879030201 +0000
+@@ -4,25 +4,25 @@
+ import { downloadHref } from "@/lib/downloads";
+ 
+ export const metadata: Metadata = {
+-  title: "Documentation — Nodedr OrderRestro",
+-  description: "API & MCP, accessibility, and India compliance docs for a self-hosted OrderRestro instance.",
++  title: "Documentation — Milaan POS",
++  description: "API & MCP, accessibility, and India compliance docs for a self-hosted Milaan POS instance.",
+ };
+ 
+ const docs = [
+   {
+     href: "/docs/api",
+     title: "API & MCP",
+-    description: "Connect an AI client via MCP, or use OrderRestro as a backend for your own website.",
++    description: "Connect an AI client via MCP, or use Milaan POS as a backend for your own website.",
+   },
+   {
+     href: "/docs/accessibility",
+     title: "Accessibility",
+-    description: "How OrderRestro is built to work with keyboards, screen readers, and reduced motion.",
++    description: "How Milaan POS is built to work with keyboards, screen readers, and reduced motion.",
+   },
+   {
+     href: "/docs/compliance-india",
+     title: "India compliance",
+-    description: "GST, receipts, and data-residency notes for running OrderRestro in India.",
++    description: "GST, receipts, and data-residency notes for running Milaan POS in India.",
+   },
+ ];
+ 
+diff -ruN orig-copy/apps/web/app/globals.css nodedr-restaurant-pos-master/apps/web/app/globals.css
+--- orig-copy/apps/web/app/globals.css	2026-10-27 10:18:45.070045690 +0000
++++ nodedr-restaurant-pos-master/apps/web/app/globals.css	2026-10-27 10:18:45.835098480 +0000
+@@ -51,7 +51,7 @@
+ }
+ 
+ :root {
+-  /* Nodedr OrderRestro — light palette. See DESIGN_SYSTEM.md for rationale
++  /* Milaan POS — light palette. See DESIGN_SYSTEM.md for rationale
+      (wine/burgundy primary is the one deliberate accent choice). */
+   --background: #FBF9F8;
+   --foreground: #111827;
+diff -ruN orig-copy/apps/web/app/layout.tsx nodedr-restaurant-pos-master/apps/web/app/layout.tsx
+--- orig-copy/apps/web/app/layout.tsx	2026-10-27 10:18:45.071093849 +0000
++++ nodedr-restaurant-pos-master/apps/web/app/layout.tsx	2026-10-27 10:18:45.860561092 +0000
+@@ -14,7 +14,7 @@
+ });
+ 
+ export const metadata: Metadata = {
+-  title: "Nodedr OrderRestro",
++  title: "Milaan POS",
+   description: "Offline-first restaurant management system",
+   manifest: "/manifest.json",
+   icons: {
+diff -ruN orig-copy/apps/web/app/login/page.tsx nodedr-restaurant-pos-master/apps/web/app/login/page.tsx
+--- orig-copy/apps/web/app/login/page.tsx	2026-10-27 10:18:45.071119293 +0000
++++ nodedr-restaurant-pos-master/apps/web/app/login/page.tsx	2026-10-27 10:18:45.857375701 +0000
+@@ -67,7 +67,7 @@
+             <Logo size={44} />
+           </Link>
+           <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+-            Nodedr OrderRestro
++            Milaan POS
+           </h1>
+           <p className="text-sm text-muted-foreground">Sign in to manage your restaurant</p>
+         </div>
+diff -ruN orig-copy/apps/web/app/signup/page.tsx nodedr-restaurant-pos-master/apps/web/app/signup/page.tsx
+--- orig-copy/apps/web/app/signup/page.tsx	2026-10-27 10:18:45.071216647 +0000
++++ nodedr-restaurant-pos-master/apps/web/app/signup/page.tsx	2026-10-27 10:18:45.839100200 +0000
+@@ -51,7 +51,7 @@
+             <Logo size={44} />
+           </Link>
+           <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+-            Nodedr OrderRestro
++            Milaan POS
+           </h1>
+           <p className="text-sm text-muted-foreground">Set up your restaurant</p>
+         </div>
+diff -ruN orig-copy/apps/web/components/layout/app-shell.tsx nodedr-restaurant-pos-master/apps/web/components/layout/app-shell.tsx
+--- orig-copy/apps/web/components/layout/app-shell.tsx	2026-10-27 10:18:45.071916472 +0000
++++ nodedr-restaurant-pos-master/apps/web/components/layout/app-shell.tsx	2026-10-27 10:18:45.890104520 +0000
+@@ -18,7 +18,7 @@
+ 
+ // The restaurant's own logo + name lead the sidebar header — this is
+ // white-label self-hosted software, so the operator's branding takes the
+-// prime spot an operator actually looks at. The Nodedr OrderRestro product
++// prime spot an operator actually looks at. The Milaan POS product
+ // mark moves to a small credit line at the bottom (BrandFooter) instead of
+ // competing with it up here. Falls back to the product mark only until the
+ // restaurant sets its own logo/name under Settings.
+@@ -47,7 +47,7 @@
+     <>
+       <Logo />
+       <span className="truncate text-sm font-semibold tracking-tight text-sidebar-foreground">
+-        {restaurant?.name ?? "Nodedr OrderRestro"}
++        {restaurant?.name ?? "Milaan POS"}
+       </span>
+     </>
+   );
+diff -ruN orig-copy/apps/web/components/layout/brand-footer.tsx nodedr-restaurant-pos-master/apps/web/components/layout/brand-footer.tsx
+--- orig-copy/apps/web/components/layout/brand-footer.tsx	2026-10-27 10:18:45.071957723 +0000
++++ nodedr-restaurant-pos-master/apps/web/components/layout/brand-footer.tsx	2026-10-27 10:18:45.886409212 +0000
+@@ -4,7 +4,7 @@
+   return (
+     <div className="flex flex-col gap-2 border-t border-sidebar-border px-4 py-3">
+       <a
+-        href="https://orderrestro.nodedr.com/contact"
++        href="https://milaantech.example/contact"
+         target="_blank"
+         rel="noopener noreferrer"
+         className="flex items-center justify-center gap-1.5 rounded-lg border border-sidebar-border px-3 py-1.5 text-xs font-medium text-sidebar-foreground/80 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+@@ -13,12 +13,12 @@
+         Contact support
+       </a>
+       <a
+-        href="https://orderrestro.nodedr.com/"
++        href="https://milaantech.example/"
+         target="_blank"
+         rel="noopener noreferrer"
+         className="text-left text-xs font-medium leading-tight text-sidebar-foreground/70 hover:text-sidebar-foreground hover:underline"
+       >
+-        Nodedr OrderRestro
++        Milaan POS
+       </a>
+     </div>
+   );
+diff -ruN orig-copy/apps/web/components/layout/logo.tsx nodedr-restaurant-pos-master/apps/web/components/layout/logo.tsx
+--- orig-copy/apps/web/components/layout/logo.tsx	2026-10-27 10:18:45.071993744 +0000
++++ nodedr-restaurant-pos-master/apps/web/components/layout/logo.tsx	2026-10-27 10:18:45.882423051 +0000
+@@ -5,7 +5,7 @@
+   return (
+     <Image
+       src="/logo.png"
+-      alt="Nodedr OrderRestro"
++      alt="Milaan POS"
+       width={size}
+       height={size}
+       className={cn("shrink-0 rounded-lg object-contain", className)}
+diff -ruN orig-copy/apps/web/components/marketing/claimed-landing.tsx nodedr-restaurant-pos-master/apps/web/components/marketing/claimed-landing.tsx
+--- orig-copy/apps/web/components/marketing/claimed-landing.tsx	2026-10-27 10:18:45.072174857 +0000
++++ nodedr-restaurant-pos-master/apps/web/components/marketing/claimed-landing.tsx	2026-10-27 10:18:45.901181126 +0000
+@@ -12,7 +12,7 @@
+     <div className="flex min-h-full flex-col items-center justify-center px-4 py-24 text-center sm:px-6">
+       <Logo size={44} />
+       <h1 className="mt-6 text-2xl font-semibold tracking-tight text-foreground">
+-        Nodedr OrderRestro
++        Milaan POS
+       </h1>
+       <p className="mt-2 max-w-sm text-sm text-muted-foreground">
+         This instance is already set up. Sign in to your dashboard, or check the docs.
+diff -ruN orig-copy/apps/web/components/marketing/doc-page.tsx nodedr-restaurant-pos-master/apps/web/components/marketing/doc-page.tsx
+--- orig-copy/apps/web/components/marketing/doc-page.tsx	2026-10-27 10:18:45.072186376 +0000
++++ nodedr-restaurant-pos-master/apps/web/components/marketing/doc-page.tsx	2026-10-27 10:18:45.897812976 +0000
+@@ -17,7 +17,7 @@
+         <div className="mx-auto flex max-w-3xl items-center justify-between">
+           <Link href="/" className="flex items-center gap-2.5">
+             <Logo size={26} />
+-            <span className="text-sm font-semibold text-foreground">OrderRestro</span>
++            <span className="text-sm font-semibold text-foreground">Milaan POS</span>
+           </Link>
+           <Link href="/" className="text-sm text-muted-foreground hover:text-foreground">
+             &larr; Back to home
+diff -ruN orig-copy/apps/web/components/marketing/features.tsx nodedr-restaurant-pos-master/apps/web/components/marketing/features.tsx
+--- orig-copy/apps/web/components/marketing/features.tsx	2026-10-27 10:18:45.072198178 +0000
++++ nodedr-restaurant-pos-master/apps/web/components/marketing/features.tsx	2026-10-27 10:18:45.907932185 +0000
+@@ -64,7 +64,7 @@
+     icon: Plug,
+     title: "API & MCP integrations",
+     description:
+-      "Connect an MCP client like Claude Desktop with your own permissions, or issue a scoped API key so your website can browse the menu, place orders, and book tables through OrderRestro directly.",
++      "Connect an MCP client like Claude Desktop with your own permissions, or issue a scoped API key so your website can browse the menu, place orders, and book tables through Milaan POS directly.",
+   },
+ ];
+ 
+diff -ruN orig-copy/apps/web/components/marketing/install-section.tsx nodedr-restaurant-pos-master/apps/web/components/marketing/install-section.tsx
+--- orig-copy/apps/web/components/marketing/install-section.tsx	2026-10-27 10:18:45.072222880 +0000
++++ nodedr-restaurant-pos-master/apps/web/components/marketing/install-section.tsx	2026-10-27 10:18:45.911403090 +0000
+@@ -8,7 +8,7 @@
+ import { useDownloadStats } from "@/hooks/use-download-stats";
+ 
+ const INSTALL_COMMAND =
+-  "git clone https://github.com/Raktim94/nodedr-restaurant-pos.git && cd nodedr-restaurant-pos && ./install.sh";
++  "git clone https://github.com/YOUR-ORG/milaan-pos.git && cd nodedr-restaurant-pos && ./install.sh";
+ 
+ const channels = [
+   {
+diff -ruN orig-copy/apps/web/components/marketing/marketing-footer.tsx nodedr-restaurant-pos-master/apps/web/components/marketing/marketing-footer.tsx
+--- orig-copy/apps/web/components/marketing/marketing-footer.tsx	2026-10-27 10:18:45.072237412 +0000
++++ nodedr-restaurant-pos-master/apps/web/components/marketing/marketing-footer.tsx	2026-10-27 10:18:53.257133588 +0000
+@@ -1,3 +1,4 @@
++import { BRAND } from "@/lib/brand";
+ import Link from "next/link";
+ import { Logo } from "@/components/layout/logo";
+ import { downloadHref } from "@/lib/downloads";
+@@ -37,11 +38,11 @@
+           <div>
+             <Link href="/" className="flex items-center gap-2.5">
+               <Logo size={28} />
+-              <span className="text-sm font-semibold text-foreground">OrderRestro</span>
++              <span className="text-sm font-semibold text-foreground">Milaan POS</span>
+             </Link>
+             <p className="mt-3 max-w-xs text-sm text-muted-foreground">
+-              Offline-first restaurant management, self-hosted on your own
+-              server. Built by Nodedr Infotech Private Limited.
++              Restaurant management software for local restaurants.
++              Provided by {BRAND.company}.
+             </p>
+           </div>
+ 
+@@ -68,7 +69,12 @@
+ 
+         <div className="mt-12 flex flex-col items-center justify-between gap-4 border-t border-border/60 pt-6 sm:flex-row">
+           <p className="text-xs text-muted-foreground">
+-            &copy; {new Date().getFullYear()} Nodedr Infotech Private Limited. Licensed AGPL-3.0.
++            &copy; {new Date().getFullYear()} {BRAND.company}. Licensed AGPL-3.0.{" "}
++            Based on{" "}
++            <a href={BRAND.upstreamUrl} className="underline" target="_blank" rel="noopener noreferrer">
++              {BRAND.upstream}
++            </a>
++            . <a href={BRAND.sourceUrl} className="underline" target="_blank" rel="noopener noreferrer">Source code</a>
+           </p>
+           <p className="text-xs text-muted-foreground">Made in India.</p>
+         </div>
+diff -ruN orig-copy/apps/web/components/marketing/marketing-nav.tsx nodedr-restaurant-pos-master/apps/web/components/marketing/marketing-nav.tsx
+--- orig-copy/apps/web/components/marketing/marketing-nav.tsx	2026-10-27 10:18:45.072249166 +0000
++++ nodedr-restaurant-pos-master/apps/web/components/marketing/marketing-nav.tsx	2026-10-27 10:18:45.904563962 +0000
+@@ -22,7 +22,7 @@
+         <Link href="/" className="flex items-center gap-2.5">
+           <Logo size={30} />
+           <span className="text-[15px] font-semibold tracking-tight text-foreground">
+-            OrderRestro
++            Milaan POS
+           </span>
+         </Link>
+ 
+diff -ruN orig-copy/apps/web/components/settings/printer-diagnostics-card.tsx nodedr-restaurant-pos-master/apps/web/components/settings/printer-diagnostics-card.tsx
+--- orig-copy/apps/web/components/settings/printer-diagnostics-card.tsx	2026-10-27 10:18:45.073176041 +0000
++++ nodedr-restaurant-pos-master/apps/web/components/settings/printer-diagnostics-card.tsx	2026-10-27 10:18:45.893945906 +0000
+@@ -39,7 +39,7 @@
+           <h2 className="text-sm font-semibold text-foreground">Thermal printer (receipts &amp; kitchen tickets)</h2>
+           <p className="text-sm text-muted-foreground">
+             Native ESC/POS printing, independent of the browser print dialog. The printer must be reachable
+-            from the machine running OrderRestro: USB on a Linux host, or a network printer on port 9100.
++            from the machine running Milaan POS: USB on a Linux host, or a network printer on port 9100.
+           </p>
+         </div>
+         <Button variant="ghost" size="icon" onClick={() => refetch()} disabled={isFetching}>
+diff -ruN orig-copy/apps/web/lib/brand.ts nodedr-restaurant-pos-master/apps/web/lib/brand.ts
+--- orig-copy/apps/web/lib/brand.ts	1970-01-01 00:00:00.000000000 +0000
++++ nodedr-restaurant-pos-master/apps/web/lib/brand.ts	2026-10-27 10:18:45.823999131 +0000
+@@ -0,0 +1,12 @@
++// Single place for the product's brand identity. Change these and the UI follows.
++export const BRAND = {
++  product: "Milaan POS", // TODO: pick your final product name
++  company: "Milaan Tech",
++  website: "https://milaantech.example", // TODO: your real website
++  supportUrl: "https://milaantech.example/contact", // TODO: your real support page
++  // AGPL-3.0 §13: users of a network service must be offered the Corresponding Source.
++  // Point this at YOUR public fork of the code you actually run.
++  sourceUrl: "https://github.com/YOUR-ORG/milaan-pos", // TODO
++  upstream: "Nodedr OrderRestro by Nodedr Infotech Private Limited",
++  upstreamUrl: "https://github.com/Raktim94/nodedr-restaurant-pos",
++} as const;
+diff -ruN orig-copy/apps/web/public/manifest.json nodedr-restaurant-pos-master/apps/web/public/manifest.json
+--- orig-copy/apps/web/public/manifest.json	2026-10-27 10:18:45.200368983 +0000
++++ nodedr-restaurant-pos-master/apps/web/public/manifest.json	2026-10-27 10:18:45.921262523 +0000
+@@ -1,6 +1,6 @@
+ {
+-  "name": "Nodedr OrderRestro",
+-  "short_name": "OrderRestro",
++  "name": "Milaan POS",
++  "short_name": "Milaan POS",
+   "description": "Offline-first restaurant management system — POS, tables, kitchen display, menu, inventory.",
+   "start_url": "/",
+   "scope": "/",

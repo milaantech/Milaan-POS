@@ -1,0 +1,1807 @@
+diff -ruN rebrand-state/.env.example nodedr-restaurant-pos-master/.env.example
+--- rebrand-state/.env.example	2026-10-27 10:38:42.529610493 +0000
++++ nodedr-restaurant-pos-master/.env.example	2026-10-27 10:36:38.023115905 +0000
+@@ -17,3 +17,10 @@
+ # two-way sync with (Settings → Server Sync on the other PC). Use a long random
+ # value (openssl rand -hex 24) and leave unset on installs that are not the hub.
+ # SYNC_API_KEY=
++
++# --- Milaan Tech SaaS ---------------------------------------------------
++# Comma-separated emails allowed to open /admin (the platform admin dashboard).
++# Create these accounts via /signup first. Restaurant owners are NOT admins.
++PLATFORM_ADMIN_EMAILS=
++# Free-trial length for new signups, in days.
++TRIAL_DAYS=14
+diff -ruN rebrand-state/apps/backend/prisma/migrations/20261027000000_saas_subscriptions/migration.sql nodedr-restaurant-pos-master/apps/backend/prisma/migrations/20261027000000_saas_subscriptions/migration.sql
+--- rebrand-state/apps/backend/prisma/migrations/20261027000000_saas_subscriptions/migration.sql	1970-01-01 00:00:00.000000000 +0000
++++ nodedr-restaurant-pos-master/apps/backend/prisma/migrations/20261027000000_saas_subscriptions/migration.sql	2026-10-27 10:35:52.708094658 +0000
+@@ -0,0 +1,56 @@
++-- SaaS subscriptions for the Milaan Tech platform admin dashboard.
++CREATE TYPE "SubscriptionStatus" AS ENUM ('TRIAL', 'ACTIVE', 'PAST_DUE', 'SUSPENDED', 'CANCELLED');
++CREATE TYPE "BillingCycle" AS ENUM ('MONTHLY', 'YEARLY');
++CREATE TYPE "SubscriptionPaymentStatus" AS ENUM ('PAID', 'PENDING', 'FAILED', 'REFUNDED');
++
++CREATE TABLE "plans" (
++  "id" TEXT NOT NULL,
++  "name" TEXT NOT NULL,
++  "priceMonthly" DECIMAL(10,2) NOT NULL DEFAULT 0,
++  "priceYearly" DECIMAL(10,2) NOT NULL DEFAULT 0,
++  "maxBranches" INTEGER NOT NULL DEFAULT 1,
++  "maxUsers" INTEGER NOT NULL DEFAULT 10,
++  "isActive" BOOLEAN NOT NULL DEFAULT true,
++  "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
++  CONSTRAINT "plans_pkey" PRIMARY KEY ("id")
++);
++
++CREATE TABLE "subscriptions" (
++  "id" TEXT NOT NULL,
++  "restaurantId" TEXT NOT NULL,
++  "planId" TEXT,
++  "status" "SubscriptionStatus" NOT NULL DEFAULT 'TRIAL',
++  "billingCycle" "BillingCycle" NOT NULL DEFAULT 'MONTHLY',
++  "trialEndsAt" TIMESTAMP(3),
++  "currentPeriodEnd" TIMESTAMP(3),
++  "razorpaySubscriptionId" TEXT,
++  "notes" TEXT,
++  "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
++  "updatedAt" TIMESTAMP(3) NOT NULL,
++  CONSTRAINT "subscriptions_pkey" PRIMARY KEY ("id")
++);
++CREATE UNIQUE INDEX "subscriptions_restaurantId_key" ON "subscriptions"("restaurantId");
++
++CREATE TABLE "subscription_payments" (
++  "id" TEXT NOT NULL,
++  "restaurantId" TEXT NOT NULL,
++  "subscriptionId" TEXT NOT NULL,
++  "amount" DECIMAL(10,2) NOT NULL,
++  "currency" TEXT NOT NULL DEFAULT 'INR',
++  "method" TEXT NOT NULL,
++  "reference" TEXT,
++  "status" "SubscriptionPaymentStatus" NOT NULL DEFAULT 'PAID',
++  "periodStart" TIMESTAMP(3),
++  "periodEnd" TIMESTAMP(3),
++  "paidAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
++  "note" TEXT,
++  "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
++  CONSTRAINT "subscription_payments_pkey" PRIMARY KEY ("id")
++);
++CREATE INDEX "subscription_payments_restaurantId_idx" ON "subscription_payments"("restaurantId");
++CREATE INDEX "subscription_payments_paidAt_idx" ON "subscription_payments"("paidAt");
++
++ALTER TABLE "subscriptions" ADD CONSTRAINT "subscriptions_restaurantId_fkey" FOREIGN KEY ("restaurantId") REFERENCES "restaurants"("id") ON DELETE CASCADE ON UPDATE CASCADE;
++ALTER TABLE "subscriptions" ADD CONSTRAINT "subscriptions_planId_fkey" FOREIGN KEY ("planId") REFERENCES "plans"("id") ON DELETE SET NULL ON UPDATE CASCADE;
++ALTER TABLE "subscription_payments" ADD CONSTRAINT "subscription_payments_restaurantId_fkey" FOREIGN KEY ("restaurantId") REFERENCES "restaurants"("id") ON DELETE CASCADE ON UPDATE CASCADE;
++ALTER TABLE "subscription_payments" ADD CONSTRAINT "subscription_payments_subscriptionId_fkey" FOREIGN KEY ("subscriptionId") REFERENCES "subscriptions"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+diff -ruN rebrand-state/apps/backend/prisma/schema.prisma nodedr-restaurant-pos-master/apps/backend/prisma/schema.prisma
+--- rebrand-state/apps/backend/prisma/schema.prisma	2026-10-27 10:38:42.544066259 +0000
++++ nodedr-restaurant-pos-master/apps/backend/prisma/schema.prisma	2026-10-27 10:35:52.700222903 +0000
+@@ -74,6 +74,10 @@
+   integrationApiKeys IntegrationApiKey[]
+   webhookEndpoints   WebhookEndpoint[]
+ 
++  // Milaan Tech SaaS billing (platform admin dashboard).
++  subscription         Subscription?
++  subscriptionPayments SubscriptionPayment[]
++
+   @@map("restaurants")
+ }
+ 
+@@ -2299,3 +2303,91 @@
+   @@index([tbl, pkKey], map: "sync_changes_row_idx")
+   @@map("sync_changes")
+ }
++
++
++// ---------------------------------------------------------------------------
++// SaaS subscriptions (Milaan Tech platform admin). These describe how a
++// restaurant pays US, not restaurant business data.
++// ---------------------------------------------------------------------------
++
++enum SubscriptionStatus {
++  TRIAL
++  ACTIVE
++  PAST_DUE
++  SUSPENDED
++  CANCELLED
++}
++
++enum BillingCycle {
++  MONTHLY
++  YEARLY
++}
++
++enum SubscriptionPaymentStatus {
++  PAID
++  PENDING
++  FAILED
++  REFUNDED
++}
++
++model Plan {
++  id           String   @id @default(cuid())
++  name         String
++  priceMonthly Decimal  @default(0) @db.Decimal(10, 2)
++  priceYearly  Decimal  @default(0) @db.Decimal(10, 2)
++  maxBranches  Int      @default(1)
++  maxUsers     Int      @default(10)
++  isActive     Boolean  @default(true)
++  createdAt    DateTime @default(now())
++
++  subscriptions Subscription[]
++
++  @@map("plans")
++}
++
++model Subscription {
++  id           String     @id @default(cuid())
++  restaurantId String     @unique
++  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
++  planId       String?
++  plan         Plan?      @relation(fields: [planId], references: [id], onDelete: SetNull)
++
++  status           SubscriptionStatus @default(TRIAL)
++  billingCycle     BillingCycle       @default(MONTHLY)
++  trialEndsAt      DateTime?
++  currentPeriodEnd DateTime?
++
++  // Reserved for the Razorpay integration.
++  razorpaySubscriptionId String?
++  notes                  String?
++
++  createdAt DateTime @default(now())
++  updatedAt DateTime @updatedAt
++
++  payments SubscriptionPayment[]
++
++  @@map("subscriptions")
++}
++
++model SubscriptionPayment {
++  id             String       @id @default(cuid())
++  restaurantId   String
++  restaurant     Restaurant   @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
++  subscriptionId String
++  subscription   Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
++
++  amount      Decimal                   @db.Decimal(10, 2)
++  currency    String                    @default("INR")
++  method      String // UPI | BANK | CASH | RAZORPAY | OTHER
++  reference   String? // UTR / txn id / receipt no.
++  status      SubscriptionPaymentStatus @default(PAID)
++  periodStart DateTime?
++  periodEnd   DateTime?
++  paidAt      DateTime                  @default(now())
++  note        String?
++  createdAt   DateTime                  @default(now())
++
++  @@index([restaurantId])
++  @@index([paidAt])
++  @@map("subscription_payments")
++}
+diff -ruN rebrand-state/apps/backend/src/app.module.ts nodedr-restaurant-pos-master/apps/backend/src/app.module.ts
+--- rebrand-state/apps/backend/src/app.module.ts	2026-10-27 10:38:42.544701527 +0000
++++ nodedr-restaurant-pos-master/apps/backend/src/app.module.ts	2026-10-27 10:36:38.016523562 +0000
+@@ -42,6 +42,7 @@
+ import { IntegrationsModule } from './integrations/integrations.module';
+ import { McpModule } from './mcp/mcp.module';
+ import { SystemModule } from './system/system.module';
++import { AdminModule } from './modules/admin/admin.module';
+ import { VerifactuModule } from './modules/verifactu/verifactu.module';
+ 
+ @Module({
+@@ -86,6 +87,7 @@
+     IntegrationsModule,
+     McpModule,
+     SystemModule,
++    AdminModule,
+   ],
+   controllers: [AppController],
+   providers: [
+diff -ruN rebrand-state/apps/backend/src/auth/auth.service.ts nodedr-restaurant-pos-master/apps/backend/src/auth/auth.service.ts
+--- rebrand-state/apps/backend/src/auth/auth.service.ts	2026-10-27 10:38:42.545708202 +0000
++++ nodedr-restaurant-pos-master/apps/backend/src/auth/auth.service.ts	2026-10-27 10:36:38.017318311 +0000
+@@ -3,6 +3,7 @@
+   Injectable,
+   UnauthorizedException,
+ } from '@nestjs/common';
++import { ConfigService } from '@nestjs/config';
+ import { JwtService } from '@nestjs/jwt';
+ import {
+   DEFAULT_ROLE_PERMISSIONS,
+@@ -16,6 +17,7 @@
+ import * as bcrypt from 'bcrypt';
+ import { PrismaService } from '../prisma/prisma.service';
+ import { TwoFactorService } from './two-factor.service';
++import { assertSubscriptionAccess } from '../modules/admin/subscription-access';
+ 
+ @Injectable()
+ export class AuthService {
+@@ -23,6 +25,7 @@
+     private readonly prisma: PrismaService,
+     private readonly jwt: JwtService,
+     private readonly twoFactor: TwoFactorService,
++    private readonly config: ConfigService,
+   ) {}
+ 
+   private toSessionUser(user: {
+@@ -65,6 +68,7 @@
+       await this.twoFactor.verifyLogin(user, dto.totp);
+     }
+ 
++    await this.assertAccess(user);
+     return this.issueSession(user);
+   }
+ 
+@@ -99,6 +103,14 @@
+       const branch = await tx.branch.create({
+         data: { restaurantId: restaurant.id, name: dto.branchName },
+       });
++      const trialDays = Number(this.config.get<string>('TRIAL_DAYS') ?? 14);
++      await tx.subscription.create({
++        data: {
++          restaurantId: restaurant.id,
++          status: 'TRIAL',
++          trialEndsAt: new Date(Date.now() + trialDays * 86_400_000),
++        },
++      });
+ 
+       let ownerRoleId = '';
+       for (const roleName of STAFF_ROLES) {
+@@ -146,6 +158,15 @@
+     return this.issueSession(owner);
+   }
+ 
++  private assertAccess(user: { restaurantId: string; email: string | null }) {
++    return assertSubscriptionAccess(
++      this.prisma,
++      user.restaurantId,
++      user.email,
++      this.config.get<string>('PLATFORM_ADMIN_EMAILS'),
++    );
++  }
++
+   async hasAnyRestaurant(): Promise<boolean> {
+     const restaurant = await this.prisma.restaurant.findFirst({
+       select: { id: true },
+@@ -176,6 +197,7 @@
+       throw new UnauthorizedException('Incorrect PIN');
+     }
+ 
++    await this.assertAccess(user);
+     return this.issueSession(user);
+   }
+ 
+diff -ruN rebrand-state/apps/backend/src/auth/jwt.strategy.ts nodedr-restaurant-pos-master/apps/backend/src/auth/jwt.strategy.ts
+--- rebrand-state/apps/backend/src/auth/jwt.strategy.ts	2026-10-27 10:38:42.545805986 +0000
++++ nodedr-restaurant-pos-master/apps/backend/src/auth/jwt.strategy.ts	2026-10-27 10:36:38.016925215 +0000
+@@ -4,6 +4,7 @@
+ import type { SessionUser } from '@nodedr-restaurant/types';
+ import { ExtractJwt, Strategy } from 'passport-jwt';
+ import { PrismaService } from '../prisma/prisma.service';
++import { assertSubscriptionAccess } from '../modules/admin/subscription-access';
+ 
+ interface JwtPayload {
+   sub: string;
+@@ -18,7 +19,7 @@
+ @Injectable()
+ export class JwtStrategy extends PassportStrategy(Strategy) {
+   constructor(
+-    config: ConfigService,
++    private readonly config: ConfigService,
+     private readonly prisma: PrismaService,
+   ) {
+     super({
+@@ -40,6 +41,14 @@
+       throw new UnauthorizedException('Session no longer valid');
+     }
+ 
++    // Unpaid / suspended restaurants are locked out (platform admins exempt).
++    await assertSubscriptionAccess(
++      this.prisma,
++      user.restaurantId,
++      user.email,
++      this.config.get<string>('PLATFORM_ADMIN_EMAILS'),
++    );
++
+     return {
+       id: user.id,
+       restaurantId: user.restaurantId,
+diff -ruN rebrand-state/apps/backend/src/modules/admin/admin.controller.ts nodedr-restaurant-pos-master/apps/backend/src/modules/admin/admin.controller.ts
+--- rebrand-state/apps/backend/src/modules/admin/admin.controller.ts	1970-01-01 00:00:00.000000000 +0000
++++ nodedr-restaurant-pos-master/apps/backend/src/modules/admin/admin.controller.ts	2026-10-27 10:36:37.976803124 +0000
+@@ -0,0 +1,127 @@
++import {
++  Body,
++  Controller,
++  Get,
++  Param,
++  Patch,
++  Post,
++  Query,
++  UseGuards,
++  UsePipes,
++} from '@nestjs/common';
++import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
++import { z } from 'zod';
++import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
++import { AdminService } from './admin.service';
++import { PlatformAdminGuard } from './platform-admin.guard';
++
++const status = z.enum([
++  'TRIAL',
++  'ACTIVE',
++  'PAST_DUE',
++  'SUSPENDED',
++  'CANCELLED',
++]);
++const isoOrNull = z.string().datetime({ offset: true }).nullable().optional();
++
++const subscriptionSchema = z.object({
++  planId: z.string().nullable().optional(),
++  status: status.optional(),
++  billingCycle: z.enum(['MONTHLY', 'YEARLY']).optional(),
++  trialEndsAt: isoOrNull,
++  currentPeriodEnd: isoOrNull,
++  notes: z.string().max(2000).nullable().optional(),
++});
++
++const paymentSchema = z.object({
++  amount: z.number().positive().max(10_000_000),
++  method: z.enum(['UPI', 'BANK', 'CASH', 'RAZORPAY', 'OTHER']),
++  reference: z.string().max(200).nullable().optional(),
++  note: z.string().max(1000).nullable().optional(),
++  paidAt: z.string().datetime({ offset: true }).optional(),
++  extendPeriod: z.boolean().default(true),
++});
++
++const paymentStatusSchema = z.object({
++  status: z.enum(['PAID', 'PENDING', 'FAILED', 'REFUNDED']),
++});
++
++const planCreateSchema = z.object({
++  name: z.string().min(1).max(80),
++  priceMonthly: z.number().min(0),
++  priceYearly: z.number().min(0),
++  maxBranches: z.number().int().min(1).max(1000),
++  maxUsers: z.number().int().min(1).max(10000),
++});
++const planUpdateSchema = planCreateSchema
++  .partial()
++  .extend({ isActive: z.boolean().optional() });
++
++@ApiTags('admin')
++@ApiCookieAuth()
++@UseGuards(PlatformAdminGuard)
++@Controller('v1/admin')
++export class AdminController {
++  constructor(private readonly admin: AdminService) {}
++
++  // The frontend probes this to decide whether to show the Admin link.
++  @Get('me')
++  me() {
++    return { isPlatformAdmin: true };
++  }
++
++  @Get('overview')
++  overview() {
++    return this.admin.overview();
++  }
++
++  @Get('restaurants')
++  restaurants(@Query('q') q?: string, @Query('status') status?: string) {
++    return this.admin.listRestaurants(q, status);
++  }
++
++  @Get('restaurants/:id')
++  restaurant(@Param('id') id: string) {
++    return this.admin.getRestaurant(id);
++  }
++
++  @Patch('restaurants/:id/subscription')
++  @UsePipes(new ZodValidationPipe(subscriptionSchema))
++  updateSubscription(@Param('id') id: string, @Body() body: unknown) {
++    return this.admin.updateSubscription(id, body as never);
++  }
++
++  @Post('restaurants/:id/payments')
++  @UsePipes(new ZodValidationPipe(paymentSchema))
++  recordPayment(@Param('id') id: string, @Body() body: unknown) {
++    return this.admin.recordPayment(id, body as never);
++  }
++
++  @Get('payments')
++  payments(@Query('q') q?: string, @Query('status') status?: string) {
++    return this.admin.listPayments({ q, status });
++  }
++
++  @Patch('payments/:id')
++  @UsePipes(new ZodValidationPipe(paymentStatusSchema))
++  setPaymentStatus(@Param('id') id: string, @Body() body: unknown) {
++    return this.admin.setPaymentStatus(id, (body as { status: 'PAID' }).status);
++  }
++
++  @Get('plans')
++  plans() {
++    return this.admin.listPlans();
++  }
++
++  @Post('plans')
++  @UsePipes(new ZodValidationPipe(planCreateSchema))
++  createPlan(@Body() body: unknown) {
++    return this.admin.createPlan(body as never);
++  }
++
++  @Patch('plans/:id')
++  @UsePipes(new ZodValidationPipe(planUpdateSchema))
++  updatePlan(@Param('id') id: string, @Body() body: unknown) {
++    return this.admin.updatePlan(id, body as never);
++  }
++}
+diff -ruN rebrand-state/apps/backend/src/modules/admin/admin.module.ts nodedr-restaurant-pos-master/apps/backend/src/modules/admin/admin.module.ts
+--- rebrand-state/apps/backend/src/modules/admin/admin.module.ts	1970-01-01 00:00:00.000000000 +0000
++++ nodedr-restaurant-pos-master/apps/backend/src/modules/admin/admin.module.ts	2026-10-27 10:36:37.979005692 +0000
+@@ -0,0 +1,10 @@
++import { Module } from '@nestjs/common';
++import { AdminController } from './admin.controller';
++import { AdminService } from './admin.service';
++import { PlatformAdminGuard } from './platform-admin.guard';
++
++@Module({
++  controllers: [AdminController],
++  providers: [AdminService, PlatformAdminGuard],
++})
++export class AdminModule {}
+diff -ruN rebrand-state/apps/backend/src/modules/admin/admin.service.ts nodedr-restaurant-pos-master/apps/backend/src/modules/admin/admin.service.ts
+--- rebrand-state/apps/backend/src/modules/admin/admin.service.ts	1970-01-01 00:00:00.000000000 +0000
++++ nodedr-restaurant-pos-master/apps/backend/src/modules/admin/admin.service.ts	2026-10-27 10:36:37.974612936 +0000
+@@ -0,0 +1,340 @@
++import { Injectable, NotFoundException } from '@nestjs/common';
++import { Prisma } from '@prisma/client';
++import { PrismaService } from '../../prisma/prisma.service';
++
++const num = (d: Prisma.Decimal | number | null | undefined) =>
++  d === null || d === undefined ? 0 : Number(d);
++
++function addCycle(from: Date, cycle: 'MONTHLY' | 'YEARLY'): Date {
++  const d = new Date(from);
++  if (cycle === 'YEARLY') d.setFullYear(d.getFullYear() + 1);
++  else d.setMonth(d.getMonth() + 1);
++  return d;
++}
++
++export interface SubscriptionPatch {
++  planId?: string | null;
++  status?: 'TRIAL' | 'ACTIVE' | 'PAST_DUE' | 'SUSPENDED' | 'CANCELLED';
++  billingCycle?: 'MONTHLY' | 'YEARLY';
++  trialEndsAt?: string | null;
++  currentPeriodEnd?: string | null;
++  notes?: string | null;
++}
++
++@Injectable()
++export class AdminService {
++  constructor(private readonly prisma: PrismaService) {}
++
++  async overview() {
++    const now = new Date();
++    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
++    const in7 = new Date(now.getTime() + 7 * 86_400_000);
++
++    const [subs, restaurantCount, paidThisMonth, expiring, recent] =
++      await Promise.all([
++        this.prisma.subscription.findMany({
++          include: { plan: true },
++        }),
++        this.prisma.restaurant.count(),
++        this.prisma.subscriptionPayment.aggregate({
++          where: { status: 'PAID', paidAt: { gte: monthStart } },
++          _sum: { amount: true },
++          _count: true,
++        }),
++        this.prisma.subscription.findMany({
++          where: {
++            status: { in: ['TRIAL', 'ACTIVE', 'PAST_DUE'] },
++            OR: [
++              { currentPeriodEnd: { lte: in7 } },
++              { status: 'TRIAL', trialEndsAt: { lte: in7 } },
++            ],
++          },
++          include: { restaurant: { select: { id: true, name: true } } },
++          take: 20,
++        }),
++        this.prisma.restaurant.findMany({
++          orderBy: { createdAt: 'desc' },
++          take: 5,
++          select: { id: true, name: true, createdAt: true },
++        }),
++      ]);
++
++    const byStatus: Record<string, number> = {};
++    let mrr = 0;
++    for (const s of subs) {
++      byStatus[s.status] = (byStatus[s.status] ?? 0) + 1;
++      if (s.status === 'ACTIVE' && s.plan) {
++        mrr +=
++          s.billingCycle === 'YEARLY'
++            ? num(s.plan.priceYearly) / 12
++            : num(s.plan.priceMonthly);
++      }
++    }
++
++    return {
++      restaurants: restaurantCount,
++      withoutSubscription: restaurantCount - subs.length,
++      byStatus,
++      mrr: Math.round(mrr * 100) / 100,
++      revenueThisMonth: num(paidThisMonth._sum.amount),
++      paymentsThisMonth: paidThisMonth._count,
++      expiringSoon: expiring.map((s) => ({
++        restaurantId: s.restaurantId,
++        name: s.restaurant.name,
++        status: s.status,
++        endsAt: s.status === 'TRIAL' ? s.trialEndsAt : s.currentPeriodEnd,
++      })),
++      recentSignups: recent,
++    };
++  }
++
++  async listRestaurants(q?: string, status?: string) {
++    const where: Prisma.RestaurantWhereInput = {};
++    if (q) {
++      where.OR = [
++        { name: { contains: q, mode: 'insensitive' } },
++        { users: { some: { email: { contains: q, mode: 'insensitive' } } } },
++      ];
++    }
++    if (status === 'NONE') where.subscription = { is: null };
++    else if (status)
++      where.subscription = { is: { status: status as 'ACTIVE' } };
++
++    const rows = await this.prisma.restaurant.findMany({
++      where,
++      orderBy: { createdAt: 'desc' },
++      take: 500,
++      include: {
++        subscription: { include: { plan: true } },
++        _count: { select: { branches: true, users: true } },
++        users: {
++          where: { role: { name: 'OWNER' } },
++          select: { name: true, email: true, phone: true },
++          take: 1,
++        },
++        subscriptionPayments: {
++          where: { status: 'PAID' },
++          orderBy: { paidAt: 'desc' },
++          take: 1,
++          select: { amount: true, paidAt: true },
++        },
++      },
++    });
++
++    return rows.map((r) => ({
++      id: r.id,
++      name: r.name,
++      createdAt: r.createdAt,
++      owner: r.users[0] ?? null,
++      branches: r._count.branches,
++      users: r._count.users,
++      subscription: r.subscription && {
++        status: r.subscription.status,
++        billingCycle: r.subscription.billingCycle,
++        planName: r.subscription.plan?.name ?? null,
++        trialEndsAt: r.subscription.trialEndsAt,
++        currentPeriodEnd: r.subscription.currentPeriodEnd,
++      },
++      lastPayment: r.subscriptionPayments[0]
++        ? {
++            amount: num(r.subscriptionPayments[0].amount),
++            paidAt: r.subscriptionPayments[0].paidAt,
++          }
++        : null,
++    }));
++  }
++
++  async getRestaurant(id: string) {
++    const r = await this.prisma.restaurant.findUnique({
++      where: { id },
++      include: {
++        subscription: { include: { plan: true } },
++        _count: { select: { branches: true, users: true } },
++        users: {
++          where: { role: { name: 'OWNER' } },
++          select: { name: true, email: true, phone: true },
++        },
++        subscriptionPayments: { orderBy: { paidAt: 'desc' }, take: 100 },
++      },
++    });
++    if (!r) throw new NotFoundException('Restaurant not found');
++    return {
++      id: r.id,
++      name: r.name,
++      legalName: r.legalName,
++      createdAt: r.createdAt,
++      branches: r._count.branches,
++      users: r._count.users,
++      owners: r.users,
++      subscription: r.subscription,
++      payments: r.subscriptionPayments.map((p) => ({
++        ...p,
++        amount: num(p.amount),
++      })),
++    };
++  }
++
++  private async ensureRestaurant(id: string) {
++    const r = await this.prisma.restaurant.findUnique({
++      where: { id },
++      select: { id: true },
++    });
++    if (!r) throw new NotFoundException('Restaurant not found');
++  }
++
++  async updateSubscription(restaurantId: string, patch: SubscriptionPatch) {
++    await this.ensureRestaurant(restaurantId);
++    const data: Prisma.SubscriptionUncheckedUpdateInput = {};
++    if (patch.planId !== undefined) data.planId = patch.planId;
++    if (patch.status !== undefined) data.status = patch.status;
++    if (patch.billingCycle !== undefined) data.billingCycle = patch.billingCycle;
++    if (patch.notes !== undefined) data.notes = patch.notes;
++    if (patch.trialEndsAt !== undefined)
++      data.trialEndsAt = patch.trialEndsAt ? new Date(patch.trialEndsAt) : null;
++    if (patch.currentPeriodEnd !== undefined)
++      data.currentPeriodEnd = patch.currentPeriodEnd
++        ? new Date(patch.currentPeriodEnd)
++        : null;
++
++    return this.prisma.subscription.upsert({
++      where: { restaurantId },
++      update: data,
++      create: {
++        restaurantId,
++        planId: patch.planId ?? null,
++        status: patch.status ?? 'TRIAL',
++        billingCycle: patch.billingCycle ?? 'MONTHLY',
++        trialEndsAt: patch.trialEndsAt
++          ? new Date(patch.trialEndsAt)
++          : new Date(Date.now() + 14 * 86_400_000),
++        currentPeriodEnd: patch.currentPeriodEnd
++          ? new Date(patch.currentPeriodEnd)
++          : null,
++        notes: patch.notes ?? null,
++      },
++    });
++  }
++
++  // Records money received and pushes the paid-through date forward by one
++  // billing cycle (from the later of "now" and the current period end, so an
++  // early renewal doesn't lose days).
++  async recordPayment(
++    restaurantId: string,
++    dto: {
++      amount: number;
++      method: string;
++      reference?: string | null;
++      note?: string | null;
++      paidAt?: string;
++      extendPeriod: boolean;
++    },
++  ) {
++    await this.ensureRestaurant(restaurantId);
++    return this.prisma.$transaction(async (tx) => {
++      const sub = await tx.subscription.upsert({
++        where: { restaurantId },
++        update: {},
++        create: { restaurantId, status: 'TRIAL' },
++      });
++      const paidAt = dto.paidAt ? new Date(dto.paidAt) : new Date();
++      let periodStart: Date | null = null;
++      let periodEnd: Date | null = null;
++      if (dto.extendPeriod) {
++        periodStart =
++          sub.currentPeriodEnd && sub.currentPeriodEnd > paidAt
++            ? sub.currentPeriodEnd
++            : paidAt;
++        periodEnd = addCycle(periodStart, sub.billingCycle);
++      }
++      const payment = await tx.subscriptionPayment.create({
++        data: {
++          restaurantId,
++          subscriptionId: sub.id,
++          amount: dto.amount,
++          method: dto.method,
++          reference: dto.reference ?? null,
++          note: dto.note ?? null,
++          paidAt,
++          periodStart,
++          periodEnd,
++          status: 'PAID',
++        },
++      });
++      if (periodEnd) {
++        await tx.subscription.update({
++          where: { id: sub.id },
++          data: { status: 'ACTIVE', currentPeriodEnd: periodEnd },
++        });
++      }
++      return { ...payment, amount: num(payment.amount) };
++    });
++  }
++
++  async listPayments(opts: { q?: string; status?: string; take?: number }) {
++    const where: Prisma.SubscriptionPaymentWhereInput = {};
++    if (opts.status) where.status = opts.status as 'PAID';
++    if (opts.q)
++      where.restaurant = { name: { contains: opts.q, mode: 'insensitive' } };
++    const rows = await this.prisma.subscriptionPayment.findMany({
++      where,
++      orderBy: { paidAt: 'desc' },
++      take: Math.min(opts.take ?? 200, 500),
++      include: { restaurant: { select: { id: true, name: true } } },
++    });
++    return rows.map((p) => ({ ...p, amount: num(p.amount) }));
++  }
++
++  async setPaymentStatus(
++    id: string,
++    status: 'PAID' | 'PENDING' | 'FAILED' | 'REFUNDED',
++  ) {
++    const p = await this.prisma.subscriptionPayment.findUnique({
++      where: { id },
++    });
++    if (!p) throw new NotFoundException('Payment not found');
++    const updated = await this.prisma.subscriptionPayment.update({
++      where: { id },
++      data: { status },
++    });
++    return { ...updated, amount: num(updated.amount) };
++  }
++
++  async listPlans() {
++    const plans = await this.prisma.plan.findMany({
++      orderBy: { priceMonthly: 'asc' },
++      include: { _count: { select: { subscriptions: true } } },
++    });
++    return plans.map((p) => ({
++      ...p,
++      priceMonthly: num(p.priceMonthly),
++      priceYearly: num(p.priceYearly),
++      subscribers: p._count.subscriptions,
++    }));
++  }
++
++  createPlan(dto: {
++    name: string;
++    priceMonthly: number;
++    priceYearly: number;
++    maxBranches: number;
++    maxUsers: number;
++  }) {
++    return this.prisma.plan.create({ data: dto });
++  }
++
++  async updatePlan(
++    id: string,
++    dto: Partial<{
++      name: string;
++      priceMonthly: number;
++      priceYearly: number;
++      maxBranches: number;
++      maxUsers: number;
++      isActive: boolean;
++    }>,
++  ) {
++    const p = await this.prisma.plan.findUnique({ where: { id } });
++    if (!p) throw new NotFoundException('Plan not found');
++    return this.prisma.plan.update({ where: { id }, data: dto });
++  }
++}
+diff -ruN rebrand-state/apps/backend/src/modules/admin/platform-admin.guard.ts nodedr-restaurant-pos-master/apps/backend/src/modules/admin/platform-admin.guard.ts
+--- rebrand-state/apps/backend/src/modules/admin/platform-admin.guard.ts	1970-01-01 00:00:00.000000000 +0000
++++ nodedr-restaurant-pos-master/apps/backend/src/modules/admin/platform-admin.guard.ts	2026-10-27 10:36:37.972264747 +0000
+@@ -0,0 +1,43 @@
++import {
++  CanActivate,
++  ExecutionContext,
++  ForbiddenException,
++  Injectable,
++} from '@nestjs/common';
++import { ConfigService } from '@nestjs/config';
++import { AuthGuard } from '@nestjs/passport';
++import { PrismaService } from '../../prisma/prisma.service';
++import type { AuthenticatedRequest } from '../../common/types/authenticated-request';
++import { isPlatformAdminEmail } from './subscription-access';
++
++class JwtGuard extends AuthGuard('jwt') {}
++
++// Only the Milaan Tech operators listed in PLATFORM_ADMIN_EMAILS may use the
++// /v1/admin routes. Being the OWNER of a restaurant is NOT enough.
++@Injectable()
++export class PlatformAdminGuard implements CanActivate {
++  private readonly jwt = new JwtGuard();
++
++  constructor(
++    private readonly prisma: PrismaService,
++    private readonly config: ConfigService,
++  ) {}
++
++  async canActivate(context: ExecutionContext): Promise<boolean> {
++    await this.jwt.canActivate(context);
++    const req = context.switchToHttp().getRequest<AuthenticatedRequest>();
++    const user = await this.prisma.user.findUnique({
++      where: { id: req.user.id },
++      select: { email: true },
++    });
++    if (
++      !isPlatformAdminEmail(
++        user?.email,
++        this.config.get<string>('PLATFORM_ADMIN_EMAILS'),
++      )
++    ) {
++      throw new ForbiddenException('Platform admin only');
++    }
++    return true;
++  }
++}
+diff -ruN rebrand-state/apps/backend/src/modules/admin/subscription-access.spec.ts nodedr-restaurant-pos-master/apps/backend/src/modules/admin/subscription-access.spec.ts
+--- rebrand-state/apps/backend/src/modules/admin/subscription-access.spec.ts	1970-01-01 00:00:00.000000000 +0000
++++ nodedr-restaurant-pos-master/apps/backend/src/modules/admin/subscription-access.spec.ts	2026-10-27 10:36:37.981122724 +0000
+@@ -0,0 +1,47 @@
++import { accessBlockReason, GRACE_DAYS } from './subscription-access';
++
++const day = 86_400_000;
++const now = new Date('2026-10-27T00:00:00Z');
++
++describe('accessBlockReason', () => {
++  it('allows restaurants with no subscription row', () => {
++    expect(accessBlockReason(null, now)).toBeNull();
++  });
++  it('blocks suspended and cancelled', () => {
++    for (const status of ['SUSPENDED', 'CANCELLED'] as const) {
++      expect(
++        accessBlockReason(
++          { status, trialEndsAt: null, currentPeriodEnd: null },
++          now,
++        ),
++      ).not.toBeNull();
++    }
++  });
++  it('allows an active subscription inside the grace window', () => {
++    const end = new Date(now.getTime() - (GRACE_DAYS - 1) * day);
++    expect(
++      accessBlockReason(
++        { status: 'ACTIVE', trialEndsAt: null, currentPeriodEnd: end },
++        now,
++      ),
++    ).toBeNull();
++  });
++  it('blocks an active subscription past the grace window', () => {
++    const end = new Date(now.getTime() - (GRACE_DAYS + 1) * day);
++    expect(
++      accessBlockReason(
++        { status: 'ACTIVE', trialEndsAt: null, currentPeriodEnd: end },
++        now,
++      ),
++    ).not.toBeNull();
++  });
++  it('blocks an expired trial', () => {
++    const end = new Date(now.getTime() - (GRACE_DAYS + 1) * day);
++    expect(
++      accessBlockReason(
++        { status: 'TRIAL', trialEndsAt: end, currentPeriodEnd: null },
++        now,
++      ),
++    ).not.toBeNull();
++  });
++});
+diff -ruN rebrand-state/apps/backend/src/modules/admin/subscription-access.ts nodedr-restaurant-pos-master/apps/backend/src/modules/admin/subscription-access.ts
+--- rebrand-state/apps/backend/src/modules/admin/subscription-access.ts	1970-01-01 00:00:00.000000000 +0000
++++ nodedr-restaurant-pos-master/apps/backend/src/modules/admin/subscription-access.ts	2026-10-27 10:35:52.709832887 +0000
+@@ -0,0 +1,67 @@
++import { ForbiddenException } from '@nestjs/common';
++import type { PrismaService } from '../../prisma/prisma.service';
++
++// Days a restaurant keeps working after its trial/period ends, so a late
++// payment doesn't stop a kitchen in the middle of service.
++export const GRACE_DAYS = 3;
++const DAY_MS = 86_400_000;
++
++export function platformAdminEmails(raw: string | undefined): string[] {
++  return (raw ?? '')
++    .split(',')
++    .map((e) => e.trim().toLowerCase())
++    .filter(Boolean);
++}
++
++export function isPlatformAdminEmail(
++  email: string | null | undefined,
++  raw: string | undefined,
++): boolean {
++  return !!email && platformAdminEmails(raw).includes(email.toLowerCase());
++}
++
++export interface AccessInput {
++  status: 'TRIAL' | 'ACTIVE' | 'PAST_DUE' | 'SUSPENDED' | 'CANCELLED';
++  trialEndsAt: Date | null;
++  currentPeriodEnd: Date | null;
++}
++
++// Pure so it can be unit-tested. Returns null when access is allowed, or the
++// message to show the restaurant when it is not.
++export function accessBlockReason(
++  sub: AccessInput | null,
++  now = new Date(),
++): string | null {
++  if (!sub) return null; // installs from before subscriptions existed
++  const expired = (end: Date | null) =>
++    end !== null && now.getTime() > end.getTime() + GRACE_DAYS * DAY_MS;
++  switch (sub.status) {
++    case 'SUSPENDED':
++      return 'This account is suspended. Please contact Milaan Tech.';
++    case 'CANCELLED':
++      return 'This subscription was cancelled. Please contact Milaan Tech to reactivate.';
++    case 'TRIAL':
++      return expired(sub.trialEndsAt)
++        ? 'Your free trial has ended. Please contact Milaan Tech to subscribe.'
++        : null;
++    default:
++      return expired(sub.currentPeriodEnd)
++        ? 'Your subscription has expired. Please renew by contacting Milaan Tech.'
++        : null;
++  }
++}
++
++export async function assertSubscriptionAccess(
++  prisma: PrismaService,
++  restaurantId: string,
++  email: string | null | undefined,
++  adminEmailsRaw: string | undefined,
++): Promise<void> {
++  if (isPlatformAdminEmail(email, adminEmailsRaw)) return;
++  const sub = await prisma.subscription.findUnique({
++    where: { restaurantId },
++    select: { status: true, trialEndsAt: true, currentPeriodEnd: true },
++  });
++  const reason = accessBlockReason(sub);
++  if (reason) throw new ForbiddenException(reason);
++}
+diff -ruN rebrand-state/apps/web/app/admin/layout.tsx nodedr-restaurant-pos-master/apps/web/app/admin/layout.tsx
+--- rebrand-state/apps/web/app/admin/layout.tsx	1970-01-01 00:00:00.000000000 +0000
++++ nodedr-restaurant-pos-master/apps/web/app/admin/layout.tsx	2026-10-27 10:37:21.264068752 +0000
+@@ -0,0 +1,67 @@
++"use client";
++
++import Link from "next/link";
++import { usePathname, useRouter } from "next/navigation";
++import { useEffect } from "react";
++import { CreditCard, LayoutDashboard, Package, Store, ArrowLeft } from "lucide-react";
++import { useIsPlatformAdmin } from "@/hooks/use-admin";
++import { BRAND } from "@/lib/brand";
++import { cn } from "@/lib/utils";
++
++const LINKS = [
++  { href: "/admin", label: "Overview", icon: LayoutDashboard },
++  { href: "/admin/restaurants", label: "Restaurants", icon: Store },
++  { href: "/admin/payments", label: "Payments", icon: CreditCard },
++  { href: "/admin/plans", label: "Plans", icon: Package },
++];
++
++export default function AdminLayout({ children }: { children: React.ReactNode }) {
++  const router = useRouter();
++  const pathname = usePathname();
++  const { data, isLoading, isError } = useIsPlatformAdmin();
++
++  useEffect(() => {
++    if (!isLoading && isError) router.replace("/login");
++  }, [isLoading, isError, router]);
++
++  if (isLoading || isError || !data) {
++    return <div className="flex min-h-screen items-center justify-center text-sm text-muted-foreground">Checking access…</div>;
++  }
++
++  return (
++    <div className="flex min-h-screen flex-col bg-background md:flex-row">
++      <aside className="border-b border-border md:w-56 md:border-b-0 md:border-r">
++        <div className="px-4 py-4">
++          <p className="text-sm font-semibold">{BRAND.company}</p>
++          <p className="text-xs text-muted-foreground">Platform admin</p>
++        </div>
++        <nav className="flex gap-1 overflow-x-auto px-2 pb-2 md:flex-col md:pb-0">
++          {LINKS.map(({ href, label, icon: Icon }) => {
++            const active = href === "/admin" ? pathname === href : pathname?.startsWith(href);
++            return (
++              <Link
++                key={href}
++                href={href}
++                className={cn(
++                  "flex items-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-sm",
++                  active ? "bg-secondary font-medium" : "text-muted-foreground hover:bg-secondary/60",
++                )}
++              >
++                <Icon className="h-4 w-4" />
++                {label}
++              </Link>
++            );
++          })}
++          <Link
++            href="/dashboard"
++            className="flex items-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-sm text-muted-foreground hover:bg-secondary/60 md:mt-4"
++          >
++            <ArrowLeft className="h-4 w-4" />
++            Back to app
++          </Link>
++        </nav>
++      </aside>
++      <main className="flex-1 p-4 md:p-8">{children}</main>
++    </div>
++  );
++}
+diff -ruN rebrand-state/apps/web/app/admin/page.tsx nodedr-restaurant-pos-master/apps/web/app/admin/page.tsx
+--- rebrand-state/apps/web/app/admin/page.tsx	1970-01-01 00:00:00.000000000 +0000
++++ nodedr-restaurant-pos-master/apps/web/app/admin/page.tsx	2026-10-27 10:37:21.266087838 +0000
+@@ -0,0 +1,82 @@
++"use client";
++
++import Link from "next/link";
++import { Card } from "@/components/ui/card";
++import { Skeleton } from "@/components/ui/skeleton";
++import { daysLeft, fmtDate, SubStatusBadge } from "@/components/admin/bits";
++import { useAdminOverview, type SubStatus } from "@/hooks/use-admin";
++import { formatCurrency } from "@/lib/format";
++
++function Stat({ label, value, hint }: { label: string; value: string | number; hint?: string }) {
++  return (
++    <Card className="p-4">
++      <p className="text-xs text-muted-foreground">{label}</p>
++      <p className="mt-1 text-2xl font-semibold">{value}</p>
++      {hint && <p className="mt-1 text-xs text-muted-foreground">{hint}</p>}
++    </Card>
++  );
++}
++
++export default function AdminOverviewPage() {
++  const { data, isLoading, isError } = useAdminOverview();
++  if (isLoading) return <Skeleton className="h-40" />;
++  if (isError || !data) return <p className="text-sm text-destructive">Could not load overview.</p>;
++
++  const by = data.byStatus;
++  const statuses: SubStatus[] = ["ACTIVE", "TRIAL", "PAST_DUE", "SUSPENDED", "CANCELLED"];
++
++  return (
++    <div className="flex flex-col gap-6">
++      <h1 className="text-xl font-semibold">Overview</h1>
++      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
++        <Stat label="Restaurants" value={data.restaurants} hint={data.withoutSubscription ? `${data.withoutSubscription} without a subscription` : undefined} />
++        <Stat label="Active subscribers" value={by.ACTIVE ?? 0} hint={`${by.TRIAL ?? 0} on trial`} />
++        <Stat label="MRR (active plans)" value={formatCurrency(data.mrr)} />
++        <Stat label="Collected this month" value={formatCurrency(data.revenueThisMonth)} hint={`${data.paymentsThisMonth} payments`} />
++      </div>
++
++      <div className="flex flex-wrap gap-2">
++        {statuses.map((s) => (
++          <Link key={s} href={`/admin/restaurants?status=${s}`} className="flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm hover:bg-secondary/50">
++            <SubStatusBadge status={s} /> {by[s] ?? 0}
++          </Link>
++        ))}
++      </div>
++
++      <div className="grid gap-4 lg:grid-cols-2">
++        <Card className="p-4">
++          <h2 className="mb-3 text-sm font-medium">Expiring in the next 7 days</h2>
++          {data.expiringSoon.length === 0 ? (
++            <p className="text-sm text-muted-foreground">Nothing expiring soon.</p>
++          ) : (
++            <ul className="divide-y divide-border">
++              {data.expiringSoon.map((e) => {
++                const d = daysLeft(e.endsAt);
++                return (
++                  <li key={e.restaurantId} className="flex items-center justify-between py-2 text-sm">
++                    <Link href={`/admin/restaurants/${e.restaurantId}`} className="font-medium hover:underline">{e.name}</Link>
++                    <span className="flex items-center gap-2 text-muted-foreground">
++                      <SubStatusBadge status={e.status} />
++                      {fmtDate(e.endsAt)} {d !== null && `(${d < 0 ? `${-d}d overdue` : `${d}d`})`}
++                    </span>
++                  </li>
++                );
++              })}
++            </ul>
++          )}
++        </Card>
++        <Card className="p-4">
++          <h2 className="mb-3 text-sm font-medium">Recent signups</h2>
++          <ul className="divide-y divide-border">
++            {data.recentSignups.map((r) => (
++              <li key={r.id} className="flex items-center justify-between py-2 text-sm">
++                <Link href={`/admin/restaurants/${r.id}`} className="font-medium hover:underline">{r.name}</Link>
++                <span className="text-muted-foreground">{fmtDate(r.createdAt)}</span>
++              </li>
++            ))}
++          </ul>
++        </Card>
++      </div>
++    </div>
++  );
++}
+diff -ruN rebrand-state/apps/web/app/admin/payments/page.tsx nodedr-restaurant-pos-master/apps/web/app/admin/payments/page.tsx
+--- rebrand-state/apps/web/app/admin/payments/page.tsx	1970-01-01 00:00:00.000000000 +0000
++++ nodedr-restaurant-pos-master/apps/web/app/admin/payments/page.tsx	2026-10-27 10:37:57.761227756 +0000
+@@ -0,0 +1,57 @@
++"use client";
++
++import Link from "next/link";
++import { useState } from "react";
++import { Card } from "@/components/ui/card";
++import { Input } from "@/components/ui/input";
++import { Skeleton } from "@/components/ui/skeleton";
++import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
++import { fmtDate, PayStatusBadge, selectClass } from "@/components/admin/bits";
++import { useAdminPayments } from "@/hooks/use-admin";
++import { formatCurrency } from "@/lib/format";
++
++export default function AdminPaymentsPage() {
++  const [q, setQ] = useState("");
++  const [status, setStatus] = useState("");
++  const { data, isLoading, isError } = useAdminPayments(q, status);
++  const total = data?.filter((p) => p.status === "PAID").reduce((a, p) => a + p.amount, 0) ?? 0;
++
++  return (
++    <div className="flex flex-col gap-4">
++      <h1 className="text-xl font-semibold">Payments</h1>
++      <div className="flex flex-wrap items-center gap-2">
++        <Input className="max-w-xs" placeholder="Search restaurant…" value={q} onChange={(e) => setQ(e.target.value)} />
++        <select aria-label="Status" className={selectClass} value={status} onChange={(e) => setStatus(e.target.value)}>
++          <option value="">All</option>
++          {["PAID", "PENDING", "FAILED", "REFUNDED"].map((s) => <option key={s}>{s}</option>)}
++        </select>
++        <span className="text-sm text-muted-foreground">Paid total in view: {formatCurrency(total)}</span>
++      </div>
++      <Card className="p-0">
++        {isLoading ? <Skeleton className="m-4 h-24" /> : isError ? <p className="p-4 text-sm text-destructive">Could not load payments.</p> : (
++          <Table>
++            <TableHeader>
++              <TableRow>
++                <TableHead>Date</TableHead><TableHead>Restaurant</TableHead><TableHead>Amount</TableHead>
++                <TableHead>Method</TableHead><TableHead>Reference</TableHead><TableHead>Status</TableHead>
++              </TableRow>
++            </TableHeader>
++            <TableBody>
++              {data?.map((p) => (
++                <TableRow key={p.id}>
++                  <TableCell>{fmtDate(p.paidAt)}</TableCell>
++                  <TableCell><Link className="hover:underline" href={`/admin/restaurants/${p.restaurantId}`}>{p.restaurant?.name}</Link></TableCell>
++                  <TableCell>{formatCurrency(p.amount, p.currency)}</TableCell>
++                  <TableCell>{p.method}</TableCell>
++                  <TableCell>{p.reference ?? "—"}</TableCell>
++                  <TableCell><PayStatusBadge status={p.status} /></TableCell>
++                </TableRow>
++              ))}
++              {data?.length === 0 && <TableRow><TableCell colSpan={6} className="py-6 text-center text-sm text-muted-foreground">No payments.</TableCell></TableRow>}
++            </TableBody>
++          </Table>
++        )}
++      </Card>
++    </div>
++  );
++}
+diff -ruN rebrand-state/apps/web/app/admin/plans/page.tsx nodedr-restaurant-pos-master/apps/web/app/admin/plans/page.tsx
+--- rebrand-state/apps/web/app/admin/plans/page.tsx	1970-01-01 00:00:00.000000000 +0000
++++ nodedr-restaurant-pos-master/apps/web/app/admin/plans/page.tsx	2026-10-27 10:37:57.762947234 +0000
+@@ -0,0 +1,72 @@
++"use client";
++
++import { useState } from "react";
++import { toast } from "sonner";
++import { Button } from "@/components/ui/button";
++import { Card } from "@/components/ui/card";
++import { Input } from "@/components/ui/input";
++import { Skeleton } from "@/components/ui/skeleton";
++import { Badge } from "@/components/ui/badge";
++import { errMsg } from "@/components/admin/bits";
++import { useAdminActions, useAdminPlans } from "@/hooks/use-admin";
++import { formatCurrency } from "@/lib/format";
++
++export default function AdminPlansPage() {
++  const { data, isLoading } = useAdminPlans();
++  const { createPlan, updatePlan } = useAdminActions();
++  const [f, setF] = useState({ name: "", priceMonthly: "", priceYearly: "", maxBranches: "1", maxUsers: "10" });
++
++  const create = () => {
++    if (!f.name.trim()) return toast.error("Give the plan a name");
++    createPlan.mutate(
++      {
++        name: f.name.trim(),
++        priceMonthly: Number(f.priceMonthly || 0),
++        priceYearly: Number(f.priceYearly || 0),
++        maxBranches: Number(f.maxBranches || 1),
++        maxUsers: Number(f.maxUsers || 10),
++      },
++      {
++        onSuccess: () => { toast.success("Plan created"); setF({ ...f, name: "", priceMonthly: "", priceYearly: "" }); },
++        onError: (e) => toast.error(errMsg(e)),
++      },
++    );
++  };
++
++  return (
++    <div className="flex flex-col gap-4">
++      <h1 className="text-xl font-semibold">Plans</h1>
++      <Card className="grid gap-3 p-4 sm:grid-cols-6">
++        <Input className="sm:col-span-2" placeholder="Plan name (e.g. Starter)" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
++        <Input type="number" min="0" placeholder="₹ / month" value={f.priceMonthly} onChange={(e) => setF({ ...f, priceMonthly: e.target.value })} />
++        <Input type="number" min="0" placeholder="₹ / year" value={f.priceYearly} onChange={(e) => setF({ ...f, priceYearly: e.target.value })} />
++        <Input type="number" min="1" placeholder="Max branches" value={f.maxBranches} onChange={(e) => setF({ ...f, maxBranches: e.target.value })} />
++        <Input type="number" min="1" placeholder="Max users" value={f.maxUsers} onChange={(e) => setF({ ...f, maxUsers: e.target.value })} />
++        <div className="sm:col-span-6"><Button onClick={create} disabled={createPlan.isPending}>Add plan</Button></div>
++      </Card>
++      {isLoading ? <Skeleton className="h-24" /> : (
++        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
++          {data?.map((p) => (
++            <Card key={p.id} className="flex flex-col gap-2 p-4">
++              <div className="flex items-center justify-between">
++                <h2 className="font-medium">{p.name}</h2>
++                <Badge variant={p.isActive ? "default" : "outline"}>{p.isActive ? "Active" : "Hidden"}</Badge>
++              </div>
++              <p className="text-sm">{formatCurrency(p.priceMonthly)}/month · {formatCurrency(p.priceYearly)}/year</p>
++              <p className="text-xs text-muted-foreground">Up to {p.maxBranches} branch(es), {p.maxUsers} users · {p.subscribers} subscriber(s)</p>
++              <div>
++                <Button size="sm" variant="outline" onClick={() => updatePlan.mutate({ id: p.id, dto: { isActive: !p.isActive } }, { onError: (e) => toast.error(errMsg(e)) })}>
++                  {p.isActive ? "Hide" : "Show"}
++                </Button>
++              </div>
++            </Card>
++          ))}
++          {data?.length === 0 && <p className="text-sm text-muted-foreground">No plans yet — add your first above.</p>}
++        </div>
++      )}
++      <p className="text-xs text-muted-foreground">
++        Note: plan limits (branches/users) are recorded for reference; they are not enforced by the app yet.
++      </p>
++    </div>
++  );
++}
+diff -ruN rebrand-state/apps/web/app/admin/restaurants/[id]/page.tsx nodedr-restaurant-pos-master/apps/web/app/admin/restaurants/[id]/page.tsx
+--- rebrand-state/apps/web/app/admin/restaurants/[id]/page.tsx	1970-01-01 00:00:00.000000000 +0000
++++ nodedr-restaurant-pos-master/apps/web/app/admin/restaurants/[id]/page.tsx	2026-10-27 10:37:57.759352030 +0000
+@@ -0,0 +1,204 @@
++"use client";
++
++import Link from "next/link";
++import { useParams } from "next/navigation";
++import { useState } from "react";
++import { toast } from "sonner";
++import { Button } from "@/components/ui/button";
++import { Card } from "@/components/ui/card";
++import { Input } from "@/components/ui/input";
++import { Skeleton } from "@/components/ui/skeleton";
++import { Textarea } from "@/components/ui/textarea";
++import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
++import {
++  errMsg, fmtDate, fromInputDate, PayStatusBadge, selectClass, SubStatusBadge, toInputDate,
++} from "@/components/admin/bits";
++import {
++  useAdminActions, useAdminPlans, useAdminRestaurant, type AdminRestaurantDetail,
++} from "@/hooks/use-admin";
++import { formatCurrency } from "@/lib/format";
++
++function SubscriptionForm({ r }: { r: AdminRestaurantDetail }) {
++  const { data: plans } = useAdminPlans();
++  const { updateSubscription } = useAdminActions();
++  const s = r.subscription;
++  const [form, setForm] = useState({
++    planId: s?.planId ?? "",
++    status: s?.status ?? "TRIAL",
++    billingCycle: s?.billingCycle ?? "MONTHLY",
++    trialEndsAt: toInputDate(s?.trialEndsAt),
++    currentPeriodEnd: toInputDate(s?.currentPeriodEnd),
++    notes: s?.notes ?? "",
++  });
++
++  const save = (override: Partial<typeof form> = {}) => {
++    const f = { ...form, ...override };
++    updateSubscription.mutate(
++      {
++        id: r.id,
++        dto: {
++          planId: f.planId || null,
++          status: f.status,
++          billingCycle: f.billingCycle,
++          trialEndsAt: fromInputDate(f.trialEndsAt),
++          currentPeriodEnd: fromInputDate(f.currentPeriodEnd),
++          notes: f.notes || null,
++        },
++      },
++      { onSuccess: () => toast.success("Subscription saved"), onError: (e) => toast.error(errMsg(e)) },
++    );
++  };
++
++  return (
++    <Card className="flex flex-col gap-3 p-4">
++      <div className="flex items-center justify-between">
++        <h2 className="text-sm font-medium">Subscription</h2>
++        <SubStatusBadge status={s?.status} />
++      </div>
++      {!s && <p className="text-xs text-muted-foreground">No subscription yet (older install). Saving creates one.</p>}
++      <div className="grid gap-3 sm:grid-cols-2">
++        <label className="flex flex-col gap-1 text-xs text-muted-foreground">Plan
++          <select className={selectClass} value={form.planId} onChange={(e) => setForm({ ...form, planId: e.target.value })}>
++            <option value="">— none —</option>
++            {plans?.map((p) => <option key={p.id} value={p.id}>{p.name} ({formatCurrency(p.priceMonthly)}/mo)</option>)}
++          </select>
++        </label>
++        <label className="flex flex-col gap-1 text-xs text-muted-foreground">Billing cycle
++          <select className={selectClass} value={form.billingCycle} onChange={(e) => setForm({ ...form, billingCycle: e.target.value as "MONTHLY" })}>
++            <option value="MONTHLY">Monthly</option>
++            <option value="YEARLY">Yearly</option>
++          </select>
++        </label>
++        <label className="flex flex-col gap-1 text-xs text-muted-foreground">Status
++          <select className={selectClass} value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value as "TRIAL" })}>
++            {["TRIAL", "ACTIVE", "PAST_DUE", "SUSPENDED", "CANCELLED"].map((x) => <option key={x} value={x}>{x.replace("_", " ")}</option>)}
++          </select>
++        </label>
++        <label className="flex flex-col gap-1 text-xs text-muted-foreground">Trial ends
++          <Input type="date" value={form.trialEndsAt} onChange={(e) => setForm({ ...form, trialEndsAt: e.target.value })} />
++        </label>
++        <label className="flex flex-col gap-1 text-xs text-muted-foreground">Paid until
++          <Input type="date" value={form.currentPeriodEnd} onChange={(e) => setForm({ ...form, currentPeriodEnd: e.target.value })} />
++        </label>
++      </div>
++      <Textarea placeholder="Internal notes (not visible to the restaurant)" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
++      <div className="flex flex-wrap gap-2">
++        <Button onClick={() => save()} disabled={updateSubscription.isPending}>Save</Button>
++        {form.status !== "SUSPENDED" ? (
++          <Button variant="outline" onClick={() => { setForm({ ...form, status: "SUSPENDED" }); save({ status: "SUSPENDED" }); }}>Suspend now</Button>
++        ) : (
++          <Button variant="outline" onClick={() => { setForm({ ...form, status: "ACTIVE" }); save({ status: "ACTIVE" }); }}>Reactivate</Button>
++        )}
++      </div>
++    </Card>
++  );
++}
++
++function PaymentForm({ r }: { r: AdminRestaurantDetail }) {
++  const { data: plans } = useAdminPlans();
++  const { recordPayment } = useAdminActions();
++  const plan = plans?.find((p) => p.id === r.subscription?.planId);
++  const suggested = plan ? (r.subscription?.billingCycle === "YEARLY" ? plan.priceYearly : plan.priceMonthly) : "";
++  const [amount, setAmount] = useState("");
++  const [method, setMethod] = useState("UPI");
++  const [reference, setReference] = useState("");
++  const [extend, setExtend] = useState(true);
++
++  const submit = () => {
++    const value = Number(amount || suggested);
++    if (!value || value <= 0) return toast.error("Enter the amount received");
++    recordPayment.mutate(
++      { id: r.id, dto: { amount: value, method, reference: reference || null, extendPeriod: extend } },
++      {
++        onSuccess: () => { toast.success("Payment recorded"); setAmount(""); setReference(""); },
++        onError: (e) => toast.error(errMsg(e)),
++      },
++    );
++  };
++
++  return (
++    <Card className="flex flex-col gap-3 p-4">
++      <h2 className="text-sm font-medium">Record a payment</h2>
++      <div className="grid gap-3 sm:grid-cols-3">
++        <Input type="number" min="0" placeholder={suggested ? `Amount (${suggested})` : "Amount (₹)"} value={amount} onChange={(e) => setAmount(e.target.value)} />
++        <select aria-label="Method" className={selectClass} value={method} onChange={(e) => setMethod(e.target.value)}>
++          {["UPI", "BANK", "CASH", "RAZORPAY", "OTHER"].map((m) => <option key={m}>{m}</option>)}
++        </select>
++        <Input placeholder="UTR / reference" value={reference} onChange={(e) => setReference(e.target.value)} />
++      </div>
++      <label className="flex items-center gap-2 text-sm">
++        <input type="checkbox" checked={extend} onChange={(e) => setExtend(e.target.checked)} />
++        Mark ACTIVE and extend paid-until by one {r.subscription?.billingCycle === "YEARLY" ? "year" : "month"}
++      </label>
++      <div><Button onClick={submit} disabled={recordPayment.isPending}>Record payment</Button></div>
++    </Card>
++  );
++}
++
++export default function AdminRestaurantPage() {
++  const { id } = useParams<{ id: string }>();
++  const { data: r, isLoading, isError } = useAdminRestaurant(id);
++  const { setPaymentStatus } = useAdminActions();
++
++  if (isLoading) return <Skeleton className="h-40" />;
++  if (isError || !r) return <p className="text-sm text-destructive">Restaurant not found.</p>;
++
++  return (
++    <div className="flex flex-col gap-4">
++      <Link href="/admin/restaurants" className="text-sm text-muted-foreground hover:underline">← Restaurants</Link>
++      <div>
++        <h1 className="text-xl font-semibold">{r.name}</h1>
++        <p className="text-sm text-muted-foreground">
++          Joined {fmtDate(r.createdAt)} · {r.branches} branch(es) · {r.users} user(s)
++        </p>
++        {r.owners.map((o, i) => (
++          <p key={i} className="text-sm">{o.name} · {o.email ?? "no email"}{o.phone ? ` · ${o.phone}` : ""}</p>
++        ))}
++      </div>
++
++      <div className="grid gap-4 lg:grid-cols-2">
++        <SubscriptionForm key={r.subscription?.status + String(r.subscription?.currentPeriodEnd)} r={r} />
++        <PaymentForm r={r} />
++      </div>
++
++      <Card className="p-0">
++        <h2 className="p-4 pb-0 text-sm font-medium">Payment history</h2>
++        <Table>
++          <TableHeader>
++            <TableRow>
++              <TableHead>Date</TableHead><TableHead>Amount</TableHead><TableHead>Method</TableHead>
++              <TableHead>Reference</TableHead><TableHead>Period</TableHead><TableHead>Status</TableHead>
++            </TableRow>
++          </TableHeader>
++          <TableBody>
++            {r.payments.map((p) => (
++              <TableRow key={p.id}>
++                <TableCell>{fmtDate(p.paidAt)}</TableCell>
++                <TableCell>{formatCurrency(p.amount, p.currency)}</TableCell>
++                <TableCell>{p.method}</TableCell>
++                <TableCell>{p.reference ?? "—"}</TableCell>
++                <TableCell className="text-xs">{p.periodEnd ? `${fmtDate(p.periodStart)} → ${fmtDate(p.periodEnd)}` : "—"}</TableCell>
++                <TableCell>
++                  <select
++                    aria-label="Payment status"
++                    className="rounded border border-border bg-background px-1 py-0.5 text-xs"
++                    value={p.status}
++                    onChange={(e) =>
++                      setPaymentStatus.mutate({ id: p.id, status: e.target.value as typeof p.status }, { onError: (er) => toast.error(errMsg(er)) })
++                    }
++                  >
++                    {["PAID", "PENDING", "FAILED", "REFUNDED"].map((x) => <option key={x}>{x}</option>)}
++                  </select>{" "}
++                  <PayStatusBadge status={p.status} />
++                </TableCell>
++              </TableRow>
++            ))}
++            {r.payments.length === 0 && (
++              <TableRow><TableCell colSpan={6} className="py-6 text-center text-sm text-muted-foreground">No payments yet.</TableCell></TableRow>
++            )}
++          </TableBody>
++        </Table>
++      </Card>
++    </div>
++  );
++}
+diff -ruN rebrand-state/apps/web/app/admin/restaurants/page.tsx nodedr-restaurant-pos-master/apps/web/app/admin/restaurants/page.tsx
+--- rebrand-state/apps/web/app/admin/restaurants/page.tsx	1970-01-01 00:00:00.000000000 +0000
++++ nodedr-restaurant-pos-master/apps/web/app/admin/restaurants/page.tsx	2026-10-27 10:37:21.268160981 +0000
+@@ -0,0 +1,92 @@
++"use client";
++
++import Link from "next/link";
++import { useSearchParams } from "next/navigation";
++import { Suspense, useState } from "react";
++import { Card } from "@/components/ui/card";
++import { Input } from "@/components/ui/input";
++import { Skeleton } from "@/components/ui/skeleton";
++import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
++import { daysLeft, fmtDate, selectClass, SubStatusBadge } from "@/components/admin/bits";
++import { useAdminRestaurants } from "@/hooks/use-admin";
++import { formatCurrency } from "@/lib/format";
++
++function RestaurantsList() {
++  const params = useSearchParams();
++  const [q, setQ] = useState("");
++  const [status, setStatus] = useState(params.get("status") ?? "");
++  const { data, isLoading, isError } = useAdminRestaurants(q, status);
++
++  return (
++    <div className="flex flex-col gap-4">
++      <h1 className="text-xl font-semibold">Restaurants</h1>
++      <div className="flex flex-wrap gap-2">
++        <Input className="max-w-xs" placeholder="Search name or owner email…" value={q} onChange={(e) => setQ(e.target.value)} />
++        <select aria-label="Status" className={selectClass} value={status} onChange={(e) => setStatus(e.target.value)}>
++          <option value="">All statuses</option>
++          <option value="ACTIVE">Active</option>
++          <option value="TRIAL">Trial</option>
++          <option value="PAST_DUE">Past due</option>
++          <option value="SUSPENDED">Suspended</option>
++          <option value="CANCELLED">Cancelled</option>
++          <option value="NONE">No subscription</option>
++        </select>
++      </div>
++      <Card className="p-0">
++        {isLoading ? (
++          <Skeleton className="m-4 h-24" />
++        ) : isError ? (
++          <p className="p-4 text-sm text-destructive">Could not load restaurants.</p>
++        ) : (
++          <Table>
++            <TableHeader>
++              <TableRow>
++                <TableHead>Restaurant</TableHead>
++                <TableHead>Owner</TableHead>
++                <TableHead>Plan</TableHead>
++                <TableHead>Status</TableHead>
++                <TableHead>Paid until / trial ends</TableHead>
++                <TableHead>Last payment</TableHead>
++              </TableRow>
++            </TableHeader>
++            <TableBody>
++              {data?.map((r) => {
++                const end = r.subscription?.status === "TRIAL" ? r.subscription.trialEndsAt : r.subscription?.currentPeriodEnd;
++                const d = daysLeft(end);
++                return (
++                  <TableRow key={r.id}>
++                    <TableCell>
++                      <Link href={`/admin/restaurants/${r.id}`} className="font-medium hover:underline">{r.name}</Link>
++                      <p className="text-xs text-muted-foreground">{r.branches} branch(es) · {r.users} user(s)</p>
++                    </TableCell>
++                    <TableCell className="text-sm">
++                      {r.owner?.name ?? "—"}
++                      <p className="text-xs text-muted-foreground">{r.owner?.email ?? ""}{r.owner?.phone ? ` · ${r.owner.phone}` : ""}</p>
++                    </TableCell>
++                    <TableCell className="text-sm">{r.subscription?.planName ?? "—"}{r.subscription && <span className="text-xs text-muted-foreground"> ({r.subscription.billingCycle.toLowerCase()})</span>}</TableCell>
++                    <TableCell><SubStatusBadge status={r.subscription?.status} /></TableCell>
++                    <TableCell className="text-sm">
++                      {fmtDate(end)} {d !== null && <span className={d < 0 ? "text-destructive" : "text-muted-foreground"}>({d < 0 ? `${-d}d overdue` : `${d}d left`})</span>}
++                    </TableCell>
++                    <TableCell className="text-sm">{r.lastPayment ? `${formatCurrency(r.lastPayment.amount)} · ${fmtDate(r.lastPayment.paidAt)}` : "—"}</TableCell>
++                  </TableRow>
++                );
++              })}
++              {data?.length === 0 && (
++                <TableRow><TableCell colSpan={6} className="py-6 text-center text-sm text-muted-foreground">No restaurants match.</TableCell></TableRow>
++              )}
++            </TableBody>
++          </Table>
++        )}
++      </Card>
++    </div>
++  );
++}
++
++export default function AdminRestaurantsPage() {
++  return (
++    <Suspense fallback={<Skeleton className="h-24" />}>
++      <RestaurantsList />
++    </Suspense>
++  );
++}
+diff -ruN rebrand-state/apps/web/components/admin/bits.tsx nodedr-restaurant-pos-master/apps/web/components/admin/bits.tsx
+--- rebrand-state/apps/web/components/admin/bits.tsx	1970-01-01 00:00:00.000000000 +0000
++++ nodedr-restaurant-pos-master/apps/web/components/admin/bits.tsx	2026-10-27 10:37:21.262055999 +0000
+@@ -0,0 +1,43 @@
++"use client";
++
++import { Badge } from "@/components/ui/badge";
++import { ApiError } from "@/lib/api";
++import type { PayStatus, SubStatus } from "@/hooks/use-admin";
++
++export const errMsg = (e: unknown) => (e instanceof ApiError ? e.message : "Something went wrong");
++
++export const fmtDate = (s?: string | null) =>
++  s ? new Date(s).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "—";
++
++export const daysLeft = (s?: string | null) =>
++  s ? Math.ceil((new Date(s).getTime() - Date.now()) / 86_400_000) : null;
++
++export const toInputDate = (s?: string | null) => (s ? new Date(s).toISOString().slice(0, 10) : "");
++// date input (yyyy-mm-dd) -> ISO string at end of that day (IST-safe enough for day-level billing)
++export const fromInputDate = (d: string) => (d ? new Date(`${d}T23:59:59`).toISOString() : null);
++
++const SUB_STYLE: Record<SubStatus, string> = {
++  TRIAL: "bg-sky-500/15 text-sky-600 dark:text-sky-400",
++  ACTIVE: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400",
++  PAST_DUE: "bg-amber-500/15 text-amber-600 dark:text-amber-400",
++  SUSPENDED: "bg-red-500/15 text-red-600 dark:text-red-400",
++  CANCELLED: "bg-muted text-muted-foreground",
++};
++
++export function SubStatusBadge({ status }: { status?: SubStatus | null }) {
++  if (!status) return <Badge variant="outline">No subscription</Badge>;
++  return <Badge className={SUB_STYLE[status]}>{status.replace("_", " ")}</Badge>;
++}
++
++const PAY_STYLE: Record<PayStatus, string> = {
++  PAID: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400",
++  PENDING: "bg-amber-500/15 text-amber-600 dark:text-amber-400",
++  FAILED: "bg-red-500/15 text-red-600 dark:text-red-400",
++  REFUNDED: "bg-muted text-muted-foreground",
++};
++
++export function PayStatusBadge({ status }: { status: PayStatus }) {
++  return <Badge className={PAY_STYLE[status]}>{status}</Badge>;
++}
++
++export const selectClass = "rounded-lg border border-border bg-background px-2 py-2 text-sm";
+diff -ruN rebrand-state/apps/web/components/layout/brand-footer.tsx nodedr-restaurant-pos-master/apps/web/components/layout/brand-footer.tsx
+--- rebrand-state/apps/web/components/layout/brand-footer.tsx	2026-10-27 10:38:42.677501554 +0000
++++ nodedr-restaurant-pos-master/apps/web/components/layout/brand-footer.tsx	2026-10-27 10:37:57.783772023 +0000
+@@ -1,8 +1,22 @@
+-import { LifeBuoy } from "lucide-react";
++"use client";
++
++import { LifeBuoy, ShieldCheck } from "lucide-react";
++import Link from "next/link";
++import { useIsPlatformAdmin } from "@/hooks/use-admin";
+ 
+ export function BrandFooter() {
++  const { data: isAdmin } = useIsPlatformAdmin();
+   return (
+     <div className="flex flex-col gap-2 border-t border-sidebar-border px-4 py-3">
++      {isAdmin && (
++        <Link
++          href="/admin"
++          className="flex items-center justify-center gap-1.5 rounded-lg border border-sidebar-border px-3 py-1.5 text-xs font-medium text-sidebar-foreground/80 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
++        >
++          <ShieldCheck className="h-3.5 w-3.5" />
++          Platform admin
++        </Link>
++      )}
+       <a
+         href="https://milaantech.example/contact"
+         target="_blank"
+diff -ruN rebrand-state/apps/web/hooks/use-admin.ts nodedr-restaurant-pos-master/apps/web/hooks/use-admin.ts
+--- rebrand-state/apps/web/hooks/use-admin.ts	1970-01-01 00:00:00.000000000 +0000
++++ nodedr-restaurant-pos-master/apps/web/hooks/use-admin.ts	2026-10-27 10:37:21.259648743 +0000
+@@ -0,0 +1,153 @@
++"use client";
++
++import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
++import { api } from "@/lib/api";
++
++export type SubStatus = "TRIAL" | "ACTIVE" | "PAST_DUE" | "SUSPENDED" | "CANCELLED";
++export type PayStatus = "PAID" | "PENDING" | "FAILED" | "REFUNDED";
++
++export interface AdminOverview {
++  restaurants: number;
++  withoutSubscription: number;
++  byStatus: Partial<Record<SubStatus, number>>;
++  mrr: number;
++  revenueThisMonth: number;
++  paymentsThisMonth: number;
++  expiringSoon: { restaurantId: string; name: string; status: SubStatus; endsAt: string | null }[];
++  recentSignups: { id: string; name: string; createdAt: string }[];
++}
++
++export interface AdminRestaurantRow {
++  id: string;
++  name: string;
++  createdAt: string;
++  owner: { name: string; email: string | null; phone: string | null } | null;
++  branches: number;
++  users: number;
++  subscription: {
++    status: SubStatus;
++    billingCycle: "MONTHLY" | "YEARLY";
++    planName: string | null;
++    trialEndsAt: string | null;
++    currentPeriodEnd: string | null;
++  } | null;
++  lastPayment: { amount: number; paidAt: string } | null;
++}
++
++export interface AdminPayment {
++  id: string;
++  restaurantId: string;
++  amount: number;
++  currency: string;
++  method: string;
++  reference: string | null;
++  status: PayStatus;
++  periodStart: string | null;
++  periodEnd: string | null;
++  paidAt: string;
++  note: string | null;
++  restaurant?: { id: string; name: string };
++}
++
++export interface AdminPlan {
++  id: string;
++  name: string;
++  priceMonthly: number;
++  priceYearly: number;
++  maxBranches: number;
++  maxUsers: number;
++  isActive: boolean;
++  subscribers: number;
++}
++
++export interface AdminRestaurantDetail {
++  id: string;
++  name: string;
++  legalName: string | null;
++  createdAt: string;
++  branches: number;
++  users: number;
++  owners: { name: string; email: string | null; phone: string | null }[];
++  subscription: {
++    planId: string | null;
++    status: SubStatus;
++    billingCycle: "MONTHLY" | "YEARLY";
++    trialEndsAt: string | null;
++    currentPeriodEnd: string | null;
++    notes: string | null;
++  } | null;
++  payments: AdminPayment[];
++}
++
++// 403 for anyone who is not a platform admin -> treat as "not admin".
++export function useIsPlatformAdmin() {
++  return useQuery({
++    queryKey: ["admin", "me"],
++    queryFn: () => api.get<{ isPlatformAdmin: boolean }>("/admin/me").then(() => true),
++    retry: false,
++    staleTime: 5 * 60_000,
++  });
++}
++
++export const useAdminOverview = () =>
++  useQuery({ queryKey: ["admin", "overview"], queryFn: () => api.get<AdminOverview>("/admin/overview") });
++
++export function useAdminRestaurants(q: string, status: string) {
++  const qs = new URLSearchParams();
++  if (q) qs.set("q", q);
++  if (status) qs.set("status", status);
++  return useQuery({
++    queryKey: ["admin", "restaurants", q, status],
++    queryFn: () => api.get<AdminRestaurantRow[]>(`/admin/restaurants?${qs}`),
++  });
++}
++
++export const useAdminRestaurant = (id: string) =>
++  useQuery({
++    queryKey: ["admin", "restaurant", id],
++    queryFn: () => api.get<AdminRestaurantDetail>(`/admin/restaurants/${id}`),
++  });
++
++export function useAdminPayments(q: string, status: string) {
++  const qs = new URLSearchParams();
++  if (q) qs.set("q", q);
++  if (status) qs.set("status", status);
++  return useQuery({
++    queryKey: ["admin", "payments", q, status],
++    queryFn: () => api.get<AdminPayment[]>(`/admin/payments?${qs}`),
++  });
++}
++
++export const useAdminPlans = () =>
++  useQuery({ queryKey: ["admin", "plans"], queryFn: () => api.get<AdminPlan[]>("/admin/plans") });
++
++export function useAdminActions() {
++  const qc = useQueryClient();
++  const refresh = () => qc.invalidateQueries({ queryKey: ["admin"] });
++  return {
++    updateSubscription: useMutation({
++      mutationFn: ({ id, dto }: { id: string; dto: Record<string, unknown> }) =>
++        api.patch(`/admin/restaurants/${id}/subscription`, dto),
++      onSuccess: refresh,
++    }),
++    recordPayment: useMutation({
++      mutationFn: ({ id, dto }: { id: string; dto: Record<string, unknown> }) =>
++        api.post(`/admin/restaurants/${id}/payments`, dto),
++      onSuccess: refresh,
++    }),
++    setPaymentStatus: useMutation({
++      mutationFn: ({ id, status }: { id: string; status: PayStatus }) =>
++        api.patch(`/admin/payments/${id}`, { status }),
++      onSuccess: refresh,
++    }),
++    createPlan: useMutation({
++      mutationFn: (dto: Record<string, unknown>) => api.post("/admin/plans", dto),
++      onSuccess: refresh,
++    }),
++    updatePlan: useMutation({
++      mutationFn: ({ id, dto }: { id: string; dto: Record<string, unknown> }) =>
++        api.patch(`/admin/plans/${id}`, dto),
++      onSuccess: refresh,
++    }),
++  };
++}
+diff -ruN rebrand-state/docker-compose.yml nodedr-restaurant-pos-master/docker-compose.yml
+--- rebrand-state/docker-compose.yml	2026-10-27 10:38:42.625066247 +0000
++++ nodedr-restaurant-pos-master/docker-compose.yml	2026-10-27 10:36:43.903848781 +0000
+@@ -37,6 +37,8 @@
+       DATABASE_URL: "postgresql://nodedr:${POSTGRES_PASSWORD:-nodedr_dev_pw}@postgres:5432/nodedr_restaurant"
+       JWT_SECRET: ${JWT_SECRET:?set a real JWT_SECRET in .env for anything beyond local dev}
+       JWT_EXPIRES_IN: "12h"
++      PLATFORM_ADMIN_EMAILS: "${PLATFORM_ADMIN_EMAILS:-}"
++      TRIAL_DAYS: "${TRIAL_DAYS:-14}"
+       PORT: "4000"
+       CORS_ORIGIN: "${FRONTEND_ORIGIN:-http://localhost:1995}"
+       COOKIE_SECURE: "${COOKIE_SECURE:-false}"
