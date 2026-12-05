@@ -409,9 +409,9 @@ pnpm --filter web build
 If the Vercel project is configured as a normal monorepo project rather than
 Vercel Services, use these Build and Deployment settings:
 
-- Root Directory: repository root (`./`)
+- Root Directory: `apps/web`
 - Install Command: `pnpm install --frozen-lockfile`
-- Build Command: `pnpm build`
+- Build Command: `pnpm --filter @nodedr-restaurant/types build && pnpm --filter web build`
 
 After changing these settings, redeploy once with **Use existing Build Cache**
 disabled so an old Turbo or pnpm state is not reused.
