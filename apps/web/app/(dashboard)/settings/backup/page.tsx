@@ -65,7 +65,9 @@ const EMPTY_CONFIG_FORM: ConfigFormState = {
 
 export default function BackupPage() {
   const { data: status, isLoading: statusLoading } = useBackupStatus();
-  const { data: backups, isLoading: backupsLoading } = useBackups();
+  const { data: backups, isLoading: backupsLoading } = useBackups(
+    Boolean(status && !status.managedBySupabase),
+  );
   const setConfig = useSetBackupConfig();
   const clearConfig = useClearBackupConfig();
   const triggerBackup = useTriggerBackup();
@@ -135,6 +137,27 @@ export default function BackupPage() {
     });
   };
 
+  if (status?.managedBySupabase) {
+    return (
+      <div className="flex flex-col gap-6">
+        <div>
+          <h1 className="text-[32px] font-semibold tracking-tight text-foreground">Settings</h1>
+          <p className="text-sm text-muted-foreground">Restaurant, branch, and staff configuration</p>
+        </div>
+        <SettingsTabs />
+        <Card className="flex flex-col gap-3 p-6">
+          <h2 className="text-[18px] font-medium text-foreground">Backups managed by Supabase</h2>
+          <p className="text-sm text-muted-foreground">
+            In-app database export, restore, and filesystem backups are unavailable on Vercel.
+            Manage PostgreSQL backups and restores in the Supabase Dashboard. Database backups do
+            not include Storage objects; menu images and logos remain in the configured Supabase
+            Storage bucket.
+          </p>
+        </Card>
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col gap-6">
       <div>
@@ -154,7 +177,12 @@ export default function BackupPage() {
               private cloud folder. Contains customer and sales data, so store it safely.
             </p>
           </div>
-          <Button render={<a href={LOCAL_BACKUP_URL} download />}>Download backup now</Button>
+          <Button
+            disabled={statusLoading}
+            render={<a href={LOCAL_BACKUP_URL} download />}
+          >
+            Download backup now
+          </Button>
         </div>
       </Card>
 

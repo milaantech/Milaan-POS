@@ -52,6 +52,15 @@ export class SupabaseAuthService {
     return Boolean(this.url && this.publishableKey && this.serviceRoleKey);
   }
 
+  realtimeSession(accessToken: string) {
+    this.assertConfigured();
+    return {
+      url: this.url,
+      publishableKey: this.publishableKey,
+      accessToken,
+    };
+  }
+
   assertConfigured() {
     if (!this.isConfigured()) {
       throw new ServiceUnavailableException(

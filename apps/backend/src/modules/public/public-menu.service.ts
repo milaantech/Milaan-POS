@@ -2,7 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import type { CartItemDto } from '@nodedr-restaurant/types';
 import { NotificationsService } from '../../notifications/notifications.service';
 import { PrismaService } from '../../prisma/prisma.service';
-import { RealtimeGateway } from '../../realtime/realtime.gateway';
+import { RealtimeBroadcastService } from '../../realtime/realtime-broadcast.service';
 import { OrdersService } from '../orders/orders.service';
 
 @Injectable()
@@ -11,7 +11,7 @@ export class PublicMenuService {
     private readonly prisma: PrismaService,
     private readonly ordersService: OrdersService,
     private readonly notifications: NotificationsService,
-    private readonly realtime: RealtimeGateway,
+    private readonly realtime: RealtimeBroadcastService,
   ) {}
 
   private async resolveTable(qrToken: string) {
@@ -173,7 +173,7 @@ export class PublicMenuService {
     const request = await this.prisma.tableRequest.create({
       data: { branchId, tableId: table.id, type },
     });
-    this.realtime.emitToBranch(branchId, 'table.request', { id: request.id });
+    await this.realtime.emitToBranch(branchId, 'table.request', { id: request.id });
     const tableName = table.name ?? `Table ${table.number}`;
     try {
       await this.notifications.notifyByPermission(branchId, 'tables.manage', {

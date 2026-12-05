@@ -9,7 +9,7 @@ import type {
   DeliveryZoneUpdateDto,
 } from '@nodedr-restaurant/types';
 import { PrismaService } from '../../prisma/prisma.service';
-import { RealtimeGateway } from '../../realtime/realtime.gateway';
+import { RealtimeBroadcastService } from '../../realtime/realtime-broadcast.service';
 import { WebhooksService } from '../webhooks/webhooks.service';
 
 // Forward-only lifecycle; FAILED is reachable from any open state.
@@ -30,7 +30,7 @@ const ORDER_INCLUDE = {
 export class DeliveryService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly realtime: RealtimeGateway,
+    private readonly realtime: RealtimeBroadcastService,
     private readonly webhooks: WebhooksService,
   ) {}
 
@@ -191,7 +191,7 @@ export class DeliveryService {
       data,
       include: ORDER_INCLUDE,
     });
-    this.realtime.emitToBranch(branchId, 'order.updated', { id: orderId });
+    await this.realtime.emitToBranch(branchId, 'order.updated', { id: orderId });
     void this.webhooks.emitForBranch(branchId, 'delivery.updated', {
       orderId,
       orderNumber: updated.orderNumber,

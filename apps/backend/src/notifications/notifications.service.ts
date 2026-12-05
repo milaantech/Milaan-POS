@@ -1,7 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import type { NotificationListQueryDto } from '@nodedr-restaurant/types';
 import { PrismaService } from '../prisma/prisma.service';
-import { RealtimeGateway } from '../realtime/realtime.gateway';
+import { RealtimeBroadcastService } from '../realtime/realtime-broadcast.service';
 
 export interface NotifyPayload {
   type: string;
@@ -13,21 +13,17 @@ export interface NotifyPayload {
 
 // Backs the dashboard topbar's notification bell: persists one
 // `Notification` row per resolved recipient, then pushes a live event over
-// the *existing* realtime gateway (no second websocket layer) so a
-// connected client can play a sound/haptic and refresh its unread count.
+// Supabase Realtime so a connected client can play a sound/haptic and refresh
+// its unread count.
 //
-// Recipient-targeting deliberately does NOT reuse `RealtimeGateway.
-// emitToBranch()`. Every socket connected to a branch — waiter, cashier,
-// kitchen — sits in the same `branch:<id>` room (see realtime.gateway.ts),
+// Recipient-targeting deliberately does NOT reuse `emitToBranch()`. Every
+// authenticated user in a branch can subscribe to its `branch:<id>` topic,
 // because most existing events (table/KOT/order updates) genuinely are
 // "everyone on this branch should see this". A permission-gated
 // notification (e.g. "kitchen staff only") is NOT that: broadcasting it to
-// the branch room would leak a kitchen-only alert onto a waiter's screen
-// just because they're logged into the same branch. So `RealtimeGateway`
-// gained a second room per socket, keyed to the authenticated user's own
-// id (`user:<id>`, joined in `handleConnection` regardless of which branch
-// is being viewed), and `emitToUsers()` targets exactly that — see
-// realtime.gateway.ts for the full reasoning.
+// the branch topic would leak a kitchen-only alert onto a waiter's screen
+// just because they're logged into the same branch. `emitToUsers()` targets
+// the authenticated user's private `user:<id>` topic instead.
 //
 // The realtime payload is deliberately a lightweight "something changed"
 // signal (type/title/body/entity/entityId, no row `id`) rather than the
@@ -43,7 +39,7 @@ export interface NotifyPayload {
 export class NotificationsService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly realtime: RealtimeGateway,
+    private readonly realtime: RealtimeBroadcastService,
   ) {}
 
   // All active staff assigned to this branch whose role holds the given
@@ -80,7 +76,7 @@ export class NotificationsService {
       })),
     });
 
-    this.realtime.emitToUsers(
+    await this.realtime.emitToUsers(
       recipients.map((r) => r.id),
       'notification.created',
       payload,
@@ -100,7 +96,7 @@ export class NotificationsService {
       },
     });
 
-    this.realtime.emitToUsers([userId], 'notification.created', payload);
+    await this.realtime.emitToUsers([userId], 'notification.created', payload);
   }
 
   async list(userId: string, query: NotificationListQueryDto) {

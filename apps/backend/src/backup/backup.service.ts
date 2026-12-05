@@ -11,6 +11,7 @@ import {
   ForbiddenException,
   Injectable,
   Logger,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import {
@@ -124,6 +125,14 @@ export class BackupService {
     return null;
   }
 
+  private assertSelfHostedBackups() {
+    if (process.env.VERCEL) {
+      throw new ServiceUnavailableException(
+        'In-app backup and restore are disabled on Vercel. Manage database backups in the Supabase Dashboard.',
+      );
+    }
+  }
+
   private async requireConfig(): Promise<EffectiveConfig> {
     const config = await this.getConfig();
     if (!config) {
@@ -172,6 +181,22 @@ export class BackupService {
   }
 
   async status() {
+    if (process.env.VERCEL) {
+      return {
+        managedBySupabase: true,
+        configured: false,
+        source: null,
+        endpoint: null,
+        bucket: null,
+        region: null,
+        accessKeyIdMasked: null,
+        intervalDays: 3,
+        retainCount: 2,
+        lastBackup: null,
+        nextScheduledAt: null,
+      };
+    }
+
     const [config, lastVerified, lastAny] = await Promise.all([
       this.getConfig(),
       this.prisma.backup.findFirst({
@@ -190,6 +215,7 @@ export class BackupService {
         : null;
 
     return {
+      managedBySupabase: false,
       configured: config !== null,
       source: config?.source ?? null,
       endpoint: config?.endpoint ?? null,
@@ -204,6 +230,7 @@ export class BackupService {
   }
 
   list() {
+    this.assertSelfHostedBackups();
     return this.prisma.backup.findMany({
       orderBy: { createdAt: 'desc' },
       take: 50,
@@ -217,6 +244,7 @@ export class BackupService {
    * days later when the scheduled backup silently fails.
    */
   async setConfig(user: SessionUser, dto: SetBackupConfigDto) {
+    this.assertSelfHostedBackups();
     const candidate: EffectiveConfig = {
       endpoint: dto.endpoint,
       bucket: dto.bucket,
@@ -290,6 +318,7 @@ export class BackupService {
   }
 
   async clearConfig(user: SessionUser) {
+    this.assertSelfHostedBackups();
     await this.prisma.backupConfig.deleteMany({ where: { id: CONFIG_ID } });
     await this.audit.record({
       userId: user.id,
@@ -300,6 +329,7 @@ export class BackupService {
   }
 
   async triggerManual(user: SessionUser) {
+    this.assertSelfHostedBackups();
     const config = await this.requireConfig();
     return this.runBackup(config, user.id);
   }
@@ -313,6 +343,7 @@ export class BackupService {
    */
   @Cron(CronExpression.EVERY_HOUR)
   async checkSchedule() {
+    this.assertSelfHostedBackups();
     const config = await this.getConfig();
     if (!config) return;
 
@@ -525,6 +556,7 @@ export class BackupService {
    * the destructive consequences a restore carries.
    */
   async prepareDownload(user: SessionUser, id: string) {
+    this.assertSelfHostedBackups();
     const record = await this.prisma.backup.findFirst({ where: { id } });
     if (!record || record.status !== 'VERIFIED' || !record.s3KeyDb) {
       throw new BadRequestException(
@@ -552,6 +584,7 @@ export class BackupService {
    * Audited as `backup.exported`, same sensitivity as a bucket download.
    */
   async prepareLocalExport(user: SessionUser) {
+    this.assertSelfHostedBackups();
     await this.audit.record({
       userId: user.id,
       action: 'backup.exported',
@@ -593,6 +626,7 @@ export class BackupService {
     bucket: string,
     key: string,
   ): Promise<Readable> {
+    this.assertSelfHostedBackups();
     const res = await s3.send(
       new GetObjectCommand({ Bucket: bucket, Key: key }),
     );
@@ -616,6 +650,7 @@ export class BackupService {
    * the plan's Phase 4 addition.
    */
   async restore(user: SessionUser, id: string, dto: RestoreBackupDto) {
+    this.assertSelfHostedBackups();
     this.requireOwner(user);
     if (dto.confirm !== 'RESTORE') {
       throw new BadRequestException(

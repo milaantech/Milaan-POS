@@ -10,7 +10,7 @@ import type {
 } from '@nodedr-restaurant/types';
 import { NotificationsService } from '../../notifications/notifications.service';
 import { PrismaService } from '../../prisma/prisma.service';
-import { RealtimeGateway } from '../../realtime/realtime.gateway';
+import { RealtimeBroadcastService } from '../../realtime/realtime-broadcast.service';
 import { WebhooksService } from '../webhooks/webhooks.service';
 
 export interface CreateReservationOptions {
@@ -27,7 +27,7 @@ export class ReservationsService {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly realtime: RealtimeGateway,
+    private readonly realtime: RealtimeBroadcastService,
     private readonly notifications: NotificationsService,
     private readonly webhooks: WebhooksService,
   ) {}
@@ -101,11 +101,11 @@ export class ReservationsService {
       return reservation;
     });
 
-    this.realtime.emitToBranch(branchId, 'reservation.created', {
+    await this.realtime.emitToBranch(branchId, 'reservation.created', {
       id: created.id,
     });
     if (created.tableId) {
-      this.realtime.emitToBranch(branchId, 'table.updated', {
+      await this.realtime.emitToBranch(branchId, 'table.updated', {
         id: created.tableId,
       });
     }
@@ -219,12 +219,12 @@ export class ReservationsService {
       return result;
     });
 
-    this.realtime.emitToBranch(branchId, 'reservation.updated', {
+    await this.realtime.emitToBranch(branchId, 'reservation.updated', {
       id: updated.id,
       status,
     });
     if (updated.tableId) {
-      this.realtime.emitToBranch(branchId, 'table.updated', {
+      await this.realtime.emitToBranch(branchId, 'table.updated', {
         id: updated.tableId,
       });
     }

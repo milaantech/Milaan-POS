@@ -28,7 +28,7 @@ import { MarketingService } from '../marketing/marketing.service';
 import { WebhooksService } from '../webhooks/webhooks.service';
 import { resolveProfile } from './escpos/encoder';
 import { PrismaService } from '../../prisma/prisma.service';
-import { RealtimeGateway } from '../../realtime/realtime.gateway';
+import { RealtimeBroadcastService } from '../../realtime/realtime-broadcast.service';
 import {
   computeOrderTotals,
   priceLine,
@@ -58,7 +58,7 @@ export class OrdersService {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly realtime: RealtimeGateway,
+    private readonly realtime: RealtimeBroadcastService,
     private readonly giftCards: GiftCardsService,
     private readonly inventory: InventoryService,
     private readonly audit: AuditService,
@@ -385,7 +385,7 @@ export class OrdersService {
 
     // `acceptance` rides along so a kitchen screen can sound the alert for an
     // order that is waiting on a yes/no (it has no ticket to announce yet).
-    this.realtime.emitToBranch(branchId, 'order.created', {
+    await this.realtime.emitToBranch(branchId, 'order.created', {
       id: order.id,
       acceptance,
     });
@@ -542,7 +542,7 @@ export class OrdersService {
       return result;
     });
 
-    this.realtime.emitToBranch(branchId, 'order.updated', { id: orderId });
+    await this.realtime.emitToBranch(branchId, 'order.updated', { id: orderId });
     return this.getOrder(branchId, updated.id);
   }
 
@@ -625,11 +625,11 @@ export class OrdersService {
         await this.generateKots(tx, orderId, branchId, order.items);
       }
     });
-    this.realtime.emitToBranch(branchId, 'order.updated', {
+    await this.realtime.emitToBranch(branchId, 'order.updated', {
       id: orderId,
       acceptance: 'ACCEPTED',
     });
-    this.realtime.emitToBranch(branchId, 'kot.updated', { orderId });
+    await this.realtime.emitToBranch(branchId, 'kot.updated', { orderId });
     await this.audit.record({
       userId,
       action: 'order.accepted',
@@ -742,7 +742,7 @@ export class OrdersService {
       });
       await tx.order.deleteMany({ where: { id: { in: ids }, branchId } });
     });
-    this.realtime.emitToBranch(branchId, 'order.deleted', { orderIds: ids });
+    await this.realtime.emitToBranch(branchId, 'order.deleted', { orderIds: ids });
     return { deleted: ids.length };
   }
 
@@ -904,7 +904,7 @@ export class OrdersService {
       await this.releaseTableIfIdle(tx, order.tableId, orderId);
     });
 
-    this.emitOrderWithdrawn(branchId, orderId, order.tableId);
+    await this.emitOrderWithdrawn(branchId, orderId, order.tableId);
 
     await this.audit.record({
       userId,
@@ -931,18 +931,18 @@ export class OrdersService {
     return this.getOrder(branchId, orderId);
   }
 
-  private emitOrderWithdrawn(
+  private async emitOrderWithdrawn(
     branchId: string,
     orderId: string,
     tableId: string | null,
-  ) {
-    this.realtime.emitToBranch(branchId, 'order.updated', {
+  ): Promise<void> {
+    await this.realtime.emitToBranch(branchId, 'order.updated', {
       id: orderId,
       status: 'CANCELLED',
     });
-    this.realtime.emitToBranch(branchId, 'kot.updated', { orderId });
+    await this.realtime.emitToBranch(branchId, 'kot.updated', { orderId });
     if (tableId) {
-      this.realtime.emitToBranch(branchId, 'table.updated', { id: tableId });
+      await this.realtime.emitToBranch(branchId, 'table.updated', { id: tableId });
     }
   }
 
@@ -1059,11 +1059,11 @@ export class OrdersService {
       }
     });
 
-    this.realtime.emitToBranch(branchId, 'order.updated', { id: orderId });
-    this.realtime.emitToBranch(branchId, 'kot.updated', { orderId });
+    await this.realtime.emitToBranch(branchId, 'order.updated', { id: orderId });
+    await this.realtime.emitToBranch(branchId, 'kot.updated', { orderId });
     if (moving) {
       for (const id of [order.tableId, dto.tableId]) {
-        if (id) this.realtime.emitToBranch(branchId, 'table.updated', { id });
+        if (id) await this.realtime.emitToBranch(branchId, 'table.updated', { id });
       }
     }
     await this.audit.record({
@@ -1132,8 +1132,8 @@ export class OrdersService {
       await this.recomputeTotals(tx, orderId);
     });
 
-    this.realtime.emitToBranch(branchId, 'order.updated', { id: orderId });
-    this.realtime.emitToBranch(branchId, 'kot.updated', { orderId });
+    await this.realtime.emitToBranch(branchId, 'order.updated', { id: orderId });
+    await this.realtime.emitToBranch(branchId, 'kot.updated', { orderId });
     await this.audit.record({
       userId,
       action: 'order.item_changed',
@@ -1183,8 +1183,8 @@ export class OrdersService {
       await this.recomputeTotals(tx, orderId);
     });
 
-    this.realtime.emitToBranch(branchId, 'order.updated', { id: orderId });
-    this.realtime.emitToBranch(branchId, 'kot.updated', { orderId });
+    await this.realtime.emitToBranch(branchId, 'order.updated', { id: orderId });
+    await this.realtime.emitToBranch(branchId, 'kot.updated', { orderId });
     await this.audit.record({
       userId,
       action: 'order.item_removed',
@@ -1726,7 +1726,7 @@ export class OrdersService {
       },
     });
 
-    this.realtime.emitToBranch(branchId, 'order.updated', {
+    await this.realtime.emitToBranch(branchId, 'order.updated', {
       id: updated.id,
       ...(settlement.fullyPaid
         ? { status: 'PAID' }
@@ -1734,7 +1734,7 @@ export class OrdersService {
     });
     if (settlement.fullyPaid) {
       if (order.tableId) {
-        this.realtime.emitToBranch(branchId, 'table.updated', {
+        await this.realtime.emitToBranch(branchId, 'table.updated', {
           id: order.tableId,
         });
       }
@@ -1903,7 +1903,7 @@ export class OrdersService {
       return created;
     });
 
-    this.realtime.emitToBranch(branchId, 'order.updated', { id: orderId });
+    await this.realtime.emitToBranch(branchId, 'order.updated', { id: orderId });
 
     await this.audit.record({
       userId,
@@ -1995,10 +1995,10 @@ export class OrdersService {
       return result;
     });
 
-    this.realtime.emitToBranch(branchId, 'order.updated', {
+    await this.realtime.emitToBranch(branchId, 'order.updated', {
       id: targetOrderId,
     });
-    this.realtime.emitToBranch(branchId, 'order.updated', {
+    await this.realtime.emitToBranch(branchId, 'order.updated', {
       id: sourceOrderId,
     });
     return this.getOrder(branchId, updated.id);
@@ -2180,7 +2180,7 @@ export class OrdersService {
       await this.prisma.$transaction((tx) =>
         this.generateKots(tx, order.id, order.branchId, order.items),
       );
-      this.realtime.emitToBranch(order.branchId, 'kot.updated', {
+      await this.realtime.emitToBranch(order.branchId, 'kot.updated', {
         orderId: order.id,
       });
       try {
@@ -2239,7 +2239,7 @@ export class OrdersService {
           items: { create: items.map((item) => ({ orderItemId: item.id })) },
         },
       });
-      this.realtime.emitToBranch(branchId, 'kot.created', {
+      await this.realtime.emitToBranch(branchId, 'kot.created', {
         id: kot.id,
         stationId,
       });
@@ -2311,8 +2311,8 @@ export class OrdersService {
       return tx.kot.findUniqueOrThrow({ where: { id: kotId } });
     });
 
-    this.realtime.emitToBranch(branchId, 'kot.updated', updated);
-    this.realtime.emitToBranch(branchId, 'order.updated', {
+    await this.realtime.emitToBranch(branchId, 'kot.updated', updated);
+    await this.realtime.emitToBranch(branchId, 'order.updated', {
       id: kot.order.id,
     });
     await this.audit.record({
@@ -2481,18 +2481,18 @@ export class OrdersService {
       }
     });
 
-    this.realtime.emitToBranch(branchId, 'kot.updated', {
+    await this.realtime.emitToBranch(branchId, 'kot.updated', {
       id: kotId,
       orderId: order.id,
       status: 'REJECTED',
     });
-    this.emitOrderWithdrawn(
+    await this.emitOrderWithdrawn(
       branchId,
       order.id,
       otherLive ? null : order.tableId,
     );
     if (otherLive) {
-      this.realtime.emitToBranch(branchId, 'order.updated', { id: order.id });
+      await this.realtime.emitToBranch(branchId, 'order.updated', { id: order.id });
     }
     await this.audit.record({
       userId,
@@ -2537,7 +2537,7 @@ export class OrdersService {
       where: { id: kotId },
       data: { isPriority },
     });
-    this.realtime.emitToBranch(branchId, 'kot.updated', updated);
+    await this.realtime.emitToBranch(branchId, 'kot.updated', updated);
     return updated;
   }
 }

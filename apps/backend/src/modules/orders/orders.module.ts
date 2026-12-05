@@ -27,6 +27,6 @@ import { ScheduledOrdersService } from './scheduled-orders.service';
     ScheduledOrdersService,
     BranchAccessService,
   ],
-  exports: [OrdersService, KotPrintService],
+  exports: [OrdersService, KotPrintService, ScheduledOrdersService],
 })
 export class OrdersModule {}

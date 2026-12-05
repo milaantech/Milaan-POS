@@ -1,4 +1,4 @@
-// Whether the live-update socket is connected, shared by every screen that
+// Whether the live-update channel is connected, shared by every screen that
 // wants to say so. Updated by useRealtime; read with useSyncExternalStore.
 import { useSyncExternalStore } from "react";
 

@@ -274,7 +274,7 @@ label printers, a SQLite edition and native installers. The
 
 ## Tech stack
 
-NestJS (API) + PostgreSQL/Prisma + Next.js (web) + Socket.IO (realtime) in
+NestJS (API) + PostgreSQL/Prisma + Next.js (web) + Supabase Realtime in
 a pnpm/Turborepo monorepo. Full rationale for every choice — including why
 NestJS over the plain-Express pattern its sister project uses, and why
 Postgres over the originally-specced SQLite — is in
@@ -285,7 +285,7 @@ Postgres over the originally-specced SQLite — is in
 | Monorepo | pnpm workspaces + Turborepo |
 | Backend | NestJS (TypeScript), REST `/api/v1`, Swagger at `/api/docs` |
 | ORM / DB | Prisma + PostgreSQL |
-| Realtime | Socket.IO (NestJS gateway) — tables, KDS tickets, QR-order status |
+| Realtime | Private Supabase Broadcast channels — tables, KDS tickets, QR-order status |
 | Frontend | Next.js (App Router) + TypeScript + Tailwind v4 |
 | UI components | shadcn/ui (Base UI primitives), owned source, not a black-box dep |
 | Data fetching | TanStack Query |
@@ -426,7 +426,7 @@ pnpm dev
 ## Monorepo layout
 
 ```
-apps/backend    NestJS API (REST /api/v1, Swagger at /api/docs, Socket.IO)
+apps/backend    NestJS API (REST /api/v1, Swagger at /api/docs, Supabase Broadcast publisher)
 apps/web        Next.js — back-office, POS, KDS, public QR menu view
 packages/types  Shared Zod schemas / TS types used by both apps
 casaos/         CasaOS/ZimaOS app store manifest + assets — see casaos/README.md
@@ -467,8 +467,9 @@ docs/           Screenshots and supplementary docs
 - **Shared validation** — Zod schemas in `packages/types` drive both the
   NestJS `ZodValidationPipe` and the frontend's `react-hook-form`
   resolvers: one schema per DTO, never duplicated.
-- **Realtime** — `RealtimeGateway` (Socket.IO) pushes KOT/table/order
-  events into a per-branch room; the frontend's `useRealtime` hook
+- **Realtime** — `RealtimeBroadcastService` publishes private
+  branch/user topics to Supabase; Realtime RLS authorizes each subscription,
+  and the frontend's `useRealtime` hook
   invalidates the matching TanStack Query caches instead of polling.
 - **Inventory costing is weighted-average**, recomputed on every goods
   receipt; waste is drawn FIFO from the oldest stock batch first, so

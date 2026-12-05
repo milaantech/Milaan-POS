@@ -5,7 +5,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
-import { RealtimeGateway } from '../../realtime/realtime.gateway';
+import { RealtimeBroadcastService } from '../../realtime/realtime-broadcast.service';
 import { buildKotEscPosJob, resolveProfile } from './escpos-receipt';
 import { PrinterNotFoundError } from './escpos-usb';
 import { sendToBranchPrinter } from './printer-transport';
@@ -28,7 +28,7 @@ export interface KotPrintResult {
 export class KotPrintService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly realtime: RealtimeGateway,
+    private readonly realtime: RealtimeBroadcastService,
   ) {}
 
   private load(branchId: string, where: { id?: string; orderId?: string }) {
@@ -181,7 +181,7 @@ export class KotPrintService {
         reprint: copy,
       });
       result.unsupportedChars.push(...job.unsupportedChars);
-      this.realtime.emitToBranch(branchId, 'kot.reprinted', {
+      await this.realtime.emitToBranch(branchId, 'kot.reprinted', {
         id: updated.id,
         printedCount: updated.printedCount,
       });

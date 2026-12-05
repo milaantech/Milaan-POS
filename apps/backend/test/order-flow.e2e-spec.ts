@@ -15,7 +15,7 @@ import { App } from 'supertest/types';
 import { AppModule } from './../src/app.module';
 import { OrdersService } from './../src/modules/orders/orders.service';
 import { PrismaService } from './../src/prisma/prisma.service';
-import { RealtimeGateway } from './../src/realtime/realtime.gateway';
+import { RealtimeBroadcastService } from './../src/realtime/realtime-broadcast.service';
 
 const run = process.env.ORDER_FLOW_E2E ? describe : describe.skip;
 const BRANCH = 'demo-branch';
@@ -119,16 +119,13 @@ run('Order flow: accept, kitchen, bill, payment, roles (e2e)', () => {
     orders = app.get(OrdersService);
 
     // Record every realtime push so each step can assert what it broadcast.
-    const gateway = app.get(RealtimeGateway);
-    const emit = gateway.emitToBranch.bind(gateway);
+    const realtime = app.get(RealtimeBroadcastService);
     jest
-      .spyOn(gateway, 'emitToBranch')
-      .mockImplementation(
-        (branchId: string, event: string, payload: unknown) => {
-          events.push({ event, payload });
-          emit(branchId, event, payload);
-        },
-      );
+      .spyOn(realtime, 'emitToBranch')
+      .mockImplementation((_branchId, event, payload) => {
+        events.push({ event, payload });
+        return Promise.resolve();
+      });
 
     const ownerAgent = request.agent(app.getHttpServer());
     await ownerAgent

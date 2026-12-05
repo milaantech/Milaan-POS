@@ -29,6 +29,7 @@ import {
   assertValidImageSignature,
   imageUploadOptions,
 } from '../../common/upload/image-upload.config';
+import { SupabaseStorageService } from '../../common/storage/supabase-storage.service';
 import { MenuService } from './menu.service';
 
 @ApiTags('menu')
@@ -37,6 +38,7 @@ export class MenuController {
   constructor(
     private readonly menuService: MenuService,
     private readonly branchAccess: BranchAccessService,
+    private readonly storage: SupabaseStorageService,
   ) {}
 
   // --- Categories ---------------------------------------------------------
@@ -152,16 +154,12 @@ export class MenuController {
   @Auth('menu.manage')
   @Post('items/upload-image')
   @UseInterceptors(FileInterceptor('file', imageUploadOptions))
-  uploadItemImage(@UploadedFile() file?: Express.Multer.File) {
+  async uploadItemImage(@UploadedFile() file?: Express.Multer.File) {
     if (!file) {
       throw new BadRequestException('No file uploaded');
     }
-    // fileFilter (imageUploadOptions) only saw the client-declared
-    // filename/mimetype before any bytes were read — verify the bytes
-    // actually on disk match a real image signature before this URL is
-    // ever handed back to be saved on a menu item and served publicly.
-    assertValidImageSignature(file.path);
-    return { url: `/api/uploads/${file.filename}` };
+    assertValidImageSignature(file.buffer);
+    return { url: await this.storage.uploadImage(file, 'menu') };
   }
 
   @Auth('menu.manage')

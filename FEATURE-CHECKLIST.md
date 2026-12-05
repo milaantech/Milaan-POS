@@ -85,7 +85,7 @@ partially built, the note says what's missing.
 | Drag-and-drop floor designer | Partial | Coordinates exist and render; no drag UI to reposition (backend PATCH exists, unused) |
 | Multiple restaurant areas | Partial | Same as sections above |
 | Color-coded table states | Shipped | |
-| Live kitchen/order status | Shipped | Via KDS Socket.IO |
+| Live kitchen/order status | Shipped | Via private Supabase Realtime broadcast |
 | Table revenue | Planned | |
 | Average table time | Planned | |
 | Table turnover | Planned | |

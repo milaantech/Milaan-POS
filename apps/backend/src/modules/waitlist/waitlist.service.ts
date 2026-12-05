@@ -5,13 +5,13 @@ import {
 } from '@nestjs/common';
 import type { CreateWaitlistEntryDto } from '@nodedr-restaurant/types';
 import { PrismaService } from '../../prisma/prisma.service';
-import { RealtimeGateway } from '../../realtime/realtime.gateway';
+import { RealtimeBroadcastService } from '../../realtime/realtime-broadcast.service';
 
 @Injectable()
 export class WaitlistService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly realtime: RealtimeGateway,
+    private readonly realtime: RealtimeBroadcastService,
   ) {}
 
   listWaiting(branchId: string) {
@@ -25,7 +25,7 @@ export class WaitlistService {
     const created = await this.prisma.waitlistEntry.create({
       data: { ...dto, branchId },
     });
-    this.realtime.emitToBranch(branchId, 'waitlist.created', {
+    await this.realtime.emitToBranch(branchId, 'waitlist.created', {
       id: created.id,
     });
     return created;
@@ -62,10 +62,10 @@ export class WaitlistService {
       return result;
     });
 
-    this.realtime.emitToBranch(branchId, 'waitlist.updated', {
+    await this.realtime.emitToBranch(branchId, 'waitlist.updated', {
       id: updated.id,
     });
-    this.realtime.emitToBranch(branchId, 'table.updated', { id: tableId });
+    await this.realtime.emitToBranch(branchId, 'table.updated', { id: tableId });
     return updated;
   }
 
@@ -79,7 +79,7 @@ export class WaitlistService {
       where: { id },
       data: { status: 'CANCELLED' },
     });
-    this.realtime.emitToBranch(branchId, 'waitlist.updated', {
+    await this.realtime.emitToBranch(branchId, 'waitlist.updated', {
       id: updated.id,
     });
     return updated;

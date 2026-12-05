@@ -20,6 +20,7 @@ export interface BackupEntry {
 }
 
 export interface BackupStatus {
+  managedBySupabase: boolean;
   configured: boolean;
   source: "database" | "environment" | null;
   endpoint: string | null;

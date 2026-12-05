@@ -15,13 +15,13 @@ import type {
   TableUpdateDto,
 } from '@nodedr-restaurant/types';
 import { PrismaService } from '../../prisma/prisma.service';
-import { RealtimeGateway } from '../../realtime/realtime.gateway';
+import { RealtimeBroadcastService } from '../../realtime/realtime-broadcast.service';
 
 @Injectable()
 export class TablesService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly realtime: RealtimeGateway,
+    private readonly realtime: RealtimeBroadcastService,
   ) {}
 
   listFloors(branchId: string) {
@@ -48,7 +48,7 @@ export class TablesService {
   async createTable(branchId: string, dto: TableDto) {
     await this.assertFloorInBranch(branchId, dto.floorId);
     const table = await this.prisma.table.create({ data: dto });
-    this.realtime.emitToBranch(branchId, 'table.updated', table);
+    await this.realtime.emitToBranch(branchId, 'table.updated', table);
     return table;
   }
 
@@ -91,8 +91,10 @@ export class TablesService {
         }),
       ),
     );
-    tables.forEach((table) =>
-      this.realtime.emitToBranch(branchId, 'table.updated', table),
+    await Promise.all(
+      tables.map((table) =>
+        this.realtime.emitToBranch(branchId, 'table.updated', table),
+      ),
     );
     return tables;
   }
@@ -100,7 +102,7 @@ export class TablesService {
   async updateTable(branchId: string, id: string, dto: TableUpdateDto) {
     await this.assertTableInBranch(branchId, id);
     const table = await this.prisma.table.update({ where: { id }, data: dto });
-    this.realtime.emitToBranch(branchId, 'table.updated', table);
+    await this.realtime.emitToBranch(branchId, 'table.updated', table);
     return table;
   }
 
@@ -120,7 +122,7 @@ export class TablesService {
         this.prisma.table.update({ where: { id }, data: rest }),
       ),
     );
-    this.realtime.emitToBranch(branchId, 'table.layout.updated', results);
+    await this.realtime.emitToBranch(branchId, 'table.layout.updated', results);
     return results;
   }
 
@@ -153,14 +155,14 @@ export class TablesService {
         ...(assignedWaiterId ? { assignedWaiterId } : {}),
       },
     });
-    this.realtime.emitToBranch(branchId, 'table.updated', table);
+    await this.realtime.emitToBranch(branchId, 'table.updated', table);
     return table;
   }
 
   async deleteTable(branchId: string, id: string) {
     await this.assertTableInBranch(branchId, id);
     await this.prisma.table.delete({ where: { id } });
-    this.realtime.emitToBranch(branchId, 'table.deleted', { id });
+    await this.realtime.emitToBranch(branchId, 'table.deleted', { id });
     return { ok: true };
   }
 
@@ -208,7 +210,7 @@ export class TablesService {
       where: { id },
       data: { resolvedAt: new Date() },
     });
-    this.realtime.emitToBranch(branchId, 'table.request', { id });
+    await this.realtime.emitToBranch(branchId, 'table.request', { id });
     return updated;
   }
 }

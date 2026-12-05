@@ -2,7 +2,6 @@
 
 import { Bell, CheckCheck, Volume2, VolumeX } from "lucide-react";
 import { useEffect, useRef } from "react";
-import { io } from "socket.io-client";
 import { useQueryClient } from "@tanstack/react-query";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -12,7 +11,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { useBranch } from "@/hooks/use-branch";
 import { useNotificationMute } from "@/hooks/use-notification-mute";
 import {
   useMarkAllNotificationsRead,
@@ -22,7 +20,7 @@ import {
 } from "@/hooks/use-notifications";
 import { openEntity } from "@/lib/entity-events";
 import { playNotificationFeedback } from "@/lib/notification-feedback";
-import { resolveWsUrl } from "@/lib/ws-url";
+import { subscribeToRealtime } from "@/lib/supabase-realtime";
 
 // How many alerts the live socket already rang for but the refresh has not
 // listed yet (module-level: only one bell is ever mounted).
@@ -40,14 +38,10 @@ function timeAgo(iso: string): string {
 }
 
 // Bell + unread badge for the dashboard topbar (mounted once in AppShell so
-// it's visible across every (dashboard) page). Subscribes to the branch's
-// realtime socket for `notification.created` — pushed only to sockets whose
-// authenticated user was actually resolved as a recipient server-side (see
-// notifications.service.ts / realtime.gateway.ts's `user:<id>` room), so
-// this component never needs to filter events client-side; anything it
-// receives is genuinely meant for the logged-in user.
+// it's visible across every (dashboard) page). Subscribes to the authenticated
+// user's private topic; Supabase Realtime RLS prevents it from reading another
+// user's events.
 export function NotificationBell() {
-  const { branchId } = useBranch();
   const queryClient = useQueryClient();
   const { data } = useNotifications();
   const markRead = useMarkNotificationRead();
@@ -68,22 +62,41 @@ export function NotificationBell() {
   }, [muted]);
 
   useEffect(() => {
-    if (!branchId) return;
+    let active = true;
+    let unsubscribe: (() => void) | undefined;
 
-    const socket = io(resolveWsUrl(), { query: { branchId }, withCredentials: true });
-
-    socket.on("notification.created", () => {
-      // The refresh below will list this one; remember its id (via the poll
-      // effect) as already announced by skipping it there.
-      socketAnnounce.pending += 1;
-      queryClient.invalidateQueries({ queryKey: ["notifications"] });
-      if (!mutedRef.current) playNotificationFeedback();
-    });
+    void subscribeToRealtime(
+      (userId) => `user:${userId}`,
+      ["notification.created"],
+      () => {
+        // The refresh below will list this one; remember its id (via the
+        // poll effect) as already announced by skipping it there.
+        socketAnnounce.pending += 1;
+        void queryClient.invalidateQueries({ queryKey: ["notifications"] });
+        if (!mutedRef.current) playNotificationFeedback();
+      },
+      (status, error) => {
+        if (
+          active &&
+          (status === "CHANNEL_ERROR" || status === "TIMED_OUT")
+        ) {
+          console.error("Notification Realtime channel failed", error);
+        }
+      },
+    )
+      .then((cleanup) => {
+        if (active) unsubscribe = cleanup;
+        else cleanup();
+      })
+      .catch((error: unknown) => {
+        if (active) console.error("Could not subscribe to notifications", error);
+      });
 
     return () => {
-      socket.disconnect();
+      active = false;
+      unsubscribe?.();
     };
-  }, [branchId, queryClient]);
+  }, [queryClient]);
 
   // Fallback for when the live socket is down or was asleep: if the periodic
   // refresh turns up an unread notification we haven't announced yet, ring

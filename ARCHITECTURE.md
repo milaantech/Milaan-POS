@@ -5,9 +5,9 @@
 | Layer | Choice | Why |
 |---|---|---|
 | Monorepo | pnpm workspaces + Turborepo | 20 product domains, shared design system + types across `web`/`backend`. Turborepo gives cached/parallel builds without Nx's heavier config surface. |
-| Backend | **NestJS** (TypeScript) | This is the one deliberate deviation from `nodedr-pos`'s plain Express. A 20-module, RBAC-everywhere, plugin-ready system needs real dependency injection, a module boundary per domain, decorator-based guards for permissions, and first-class WebSocket + OpenAPI support out of the box. Express would work but every one of those becomes hand-rolled infrastructure instead of a framework primitive. GraphQL (future, per spec) is also a `@nestjs/graphql` module away without a rewrite. |
+| Backend | **NestJS** (TypeScript) | This is the one deliberate deviation from `nodedr-pos`'s plain Express. A 20-module, RBAC-everywhere, plugin-ready system needs real dependency injection, a module boundary per domain, decorator-based guards for permissions, and first-class job scheduling + OpenAPI support out of the box. Express would work but every one of those becomes hand-rolled infrastructure instead of a framework primitive. GraphQL (future, per spec) is also a `@nestjs/graphql` module away without a rewrite. |
 | ORM / DB | **Prisma**, PostgreSQL primary target | See "Database strategy" below — this is the one place we deviate from the literal brief ("SQLite for single-location") and the reasoning is spelled out, not hand-waved. |
-| Realtime | Socket.IO (NestJS gateway) | Table status, KDS ticket updates, and QR-order status push all need server→client push, not polling. One gateway module, namespaced per concern (`/kds`, `/tables`, `/orders`). |
+| Realtime | Supabase Realtime Broadcast | Table status and KDS/order updates need server→client push across serverless instances. Private branch/user topics use database RLS authorization. |
 | Frontend | Next.js (App Router) + TypeScript + Tailwind v4 | Matches `nodedr-pos`'s proven frontend stack. App Router gives layouts-per-section (POS vs. back-office vs. KDS vs. public QR-order site) without a separate app per surface. |
 | UI components | shadcn/ui (Base UI primitives, not Radix — see `DESIGN_SYSTEM.md`) | Ships as owned source in `packages/ui`, not a black-box dependency — required for the level of visual customization the design bar demands. |
 | Data fetching | TanStack Query | Cache + optimistic updates for the "no layout shift, optimistic UI" requirement. |
@@ -16,7 +16,7 @@
 | Charts | Recharts | Proven in `nodedr-pos` already (theme-aware via CSS vars). |
 | Drag & drop | dnd-kit | Floor designer (drag/resize/rotate tables) and KDS column drag. |
 | i18n | next-intl | Multi-language requirement. |
-| Auth | JWT (httpOnly cookie) + PIN quick-switch | Session cookie for a logged-in device/terminal; PIN re-auth for fast staff handoff on a shared till, same UX restaurants actually use. 2FA (TOTP) optional per user, per spec. |
+| Auth | Supabase Auth JWT (httpOnly cookie) | Session cookie for a logged-in device/terminal. Shared-terminal PIN login remains disabled until it has a separate device-session design. 2FA (TOTP) optional per user, per spec. |
 | Containerization | Docker + Docker Compose | Matches `nodedr-pos`; `postgres`, `backend`, `web` services. |
 
 ## Why NestJS over the Express pattern `nodedr-pos` uses
@@ -148,7 +148,7 @@ represent, so the API keeps them apart and enforces each on the server.
 ```
 nodedr-restaurant-pos/
 ├── apps/
-│   ├── backend/        # NestJS API — REST (versioned /api/v1), Swagger, Socket.IO gateways
+│   ├── backend/        # NestJS API — REST (versioned /api/v1), Swagger, Supabase Realtime publisher
 │   └── web/             # Next.js — back-office, POS, KDS, public QR-ordering site (route groups)
 ├── packages/
 │   └── types/            # shared Zod schemas + TS types (DTOs) used by both apps

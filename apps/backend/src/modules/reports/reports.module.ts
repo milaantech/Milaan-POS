@@ -17,6 +17,6 @@ import { ReportsService } from './reports.service';
     BranchAccessService,
     BranchTimeService,
   ],
-  exports: [ReportsService],
+  exports: [ReportsService, ReportSchedulesService],
 })
 export class ReportsModule {}

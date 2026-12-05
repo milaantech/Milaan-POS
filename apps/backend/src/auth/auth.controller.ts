@@ -8,6 +8,7 @@ import {
   Res,
   UseGuards,
   UsePipes,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import {
@@ -27,6 +28,7 @@ import { Auth } from '../common/decorators/auth.decorator';
 import { AuthService } from './auth.service';
 import { ACCESS_COOKIE, REFRESH_COOKIE } from './session.constants';
 import { TwoFactorService } from './two-factor.service';
+import { SupabaseAuthService } from './supabase-auth.service';
 
 const REFRESH_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -48,6 +50,7 @@ export class AuthController {
   constructor(
     private readonly authService: AuthService,
     private readonly twoFactor: TwoFactorService,
+    private readonly supabaseAuth: SupabaseAuthService,
   ) {}
 
   // Tighter than the app-wide default — unauthenticated and creates a full
@@ -174,6 +177,19 @@ export class AuthController {
   @Get('me')
   me(@CurrentUser() user: unknown) {
     return { user };
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('realtime-session')
+  realtimeSession(@CurrentUser() user: SessionUser, @Req() req: Request) {
+    const accessToken = req.cookies?.[ACCESS_COOKIE] as string | undefined;
+    if (!accessToken) {
+      throw new UnauthorizedException('Sign in required');
+    }
+    return {
+      ...this.supabaseAuth.realtimeSession(accessToken),
+      userId: user.id,
+    };
   }
 
   // Public and unauthenticated — the marketing/login page needs this before

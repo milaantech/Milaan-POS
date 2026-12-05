@@ -44,6 +44,8 @@ import { McpModule } from './mcp/mcp.module';
 import { SystemModule } from './system/system.module';
 import { AdminModule } from './modules/admin/admin.module';
 import { VerifactuModule } from './modules/verifactu/verifactu.module';
+import { StorageModule } from './common/storage/storage.module';
+import { CronModule } from './cron/cron.module';
 
 @Module({
   imports: [
@@ -51,9 +53,10 @@ import { VerifactuModule } from './modules/verifactu/verifactu.module';
       isGlobal: true,
       envFilePath: ['.env', '../../.env'],
     }),
-    ScheduleModule.forRoot(),
+    ...(process.env.VERCEL ? [] : [ScheduleModule.forRoot()]),
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 300 }]),
     PrismaModule,
+    StorageModule,
     RealtimeModule,
     AuthModule,
     MenuModule,
@@ -81,6 +84,7 @@ import { VerifactuModule } from './modules/verifactu/verifactu.module';
     SettingsModule,
     SyncModule,
     VerifactuModule,
+    CronModule,
     UsersModule,
     PermissionsModule,
     AuditModule,

@@ -112,7 +112,9 @@ async function bootstrap() {
     credentials: true,
   });
   app.setGlobalPrefix('api');
-  app.useStaticAssets(uploadsDir(), { prefix: '/api/uploads/' });
+  if (!process.env.VERCEL) {
+    app.useStaticAssets(uploadsDir(), { prefix: '/api/uploads/' });
+  }
 
   // Full route/schema map — genuinely useful in dev, but an unauthenticated
   // information-disclosure surface (every endpoint shape, DTO field, and

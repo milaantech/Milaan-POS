@@ -103,17 +103,15 @@ exercised in a desktop browser, not on the RK3576 / the real devices.**
 ### Facts needed from the vendors for direct integration
 - **Printer:** exact make/model, connection (internal serial, USB, Bluetooth, LAN), command set
   (ESC/POS? vendor SDK?), code page for ñ/€/accents, cutter and drawer-kick commands, and whether an
-  Android print service exists for it. Then a separately scoped companion app / `WebView` JS bridge
-  (Android permissions: USB host or Bluetooth) behind a feature flag, keeping `window.print()` as the fallback.
+  Android print service exists for it. Cloud deployments need a local companion/agent to reach
+  physical printers; `window.print()` remains the browser fallback.
 - **Scanner:** make/model, interface (HID keyboard / SPP / SDK), configured prefix/suffix (we expect a
   trailing Enter), supported symbologies, and what the intended QR payload is (customer loyalty? order ticket?).
 
 ## 6. Deployment notes
-- Use the existing architecture: same-origin `/api` and `/socket.io` proxy in the web container. The
+- Use the existing architecture: same-origin `/api` proxy in the web container. Realtime events are
+  private Supabase Realtime channels. The
   backend and database ports stay unpublished; cookies/`COOKIE_SECURE` unchanged.
-- Realtime now always connects to the page's own origin. Previously, over plain HTTP, the client tried
-  `http://<host>:4001`, which the shipped compose stack does not publish, so tickets only refreshed on
-  the 20 s poll. Set `NEXT_PUBLIC_WS_URL` at build time to override.
 - `GET /api/v1/public/kiosk/:token` is throttled to 60/min/IP and the order POST to 20/min/IP.
 
 ## 7. Tests and how to run them

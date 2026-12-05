@@ -106,8 +106,8 @@ containers, not just "it compiles."
       status flow NEW→ACCEPTED→PREPARING→READY→SERVED(→CANCELLED)
 - [x] **KDS**: per-status columns (not per-station columns — see below),
       live elapsed-time timer, warning ring past 15 minutes, bump-to-next-
-      status button, real-time via the Socket.IO `RealtimeGateway` (branch-
-      room push, not polling) — verified a ticket appear/move without a
+      status button, real-time via private Supabase Realtime branch broadcasts
+      (not polling) — verified a ticket appear/move without a
       manual refresh. **Scope note:** columns are grouped by KOT *status*
       (New/Accepted/Preparing/Ready), not by kitchen *station* — station
       filtering exists backend-side (`GET /kds/tickets?stationId=`) but the
@@ -617,7 +617,7 @@ reach it (tax code masters, delivery-platform rate cards, etc.).
   fed into a schema expecting the whole body object); server-authoritative
   pricing (`orders/pricing.ts`) built with the `nodedr-pos` GST-inclusive
   lesson in mind from the start, verified numerically rather than assumed;
-  Socket.IO realtime gateway (branch-room push for KOT/table/order events).
+  Supabase Realtime publisher (private branch-topic push for KOT/table/order events).
   Frontend: Next.js + shadcn/ui (Base UI, not Radix — its trigger components
   take a `render` prop, not `asChild`, and render their own `<button>`, so
   don't nest another button inside one); TanStack Query hooks per domain;

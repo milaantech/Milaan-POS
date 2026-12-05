@@ -111,7 +111,7 @@ before requesting review.
 ## Project structure
 
 ```
-apps/backend    NestJS API — REST (/api/v1), Swagger at /api/docs, Socket.IO gateways
+apps/backend    NestJS API — REST (/api/v1), Swagger at /api/docs, Supabase Realtime broadcasts
 apps/web        Next.js — back-office, POS, KDS, public QR-ordering site
 packages/types  Shared Zod schemas / TS types (DTOs) used by both apps
 docker/         Container assets
@@ -150,10 +150,11 @@ merge, regardless of otherwise-good code:
   (JwtAuthGuard + PermissionsGuard combined). If the permission you need
   doesn't exist yet, add it to the seeded permission list — don't branch
   on `user.role === 'owner'` in business logic.
-- **Realtime via the gateway + hook, not polling.** `RealtimeGateway`
-  (Socket.IO) pushes KOT/table/order events into a per-branch room; the
-  frontend's `useRealtime` hook invalidates the matching TanStack Query
-  cache. If you need a screen to update live, wire into this pattern
+- **Realtime via private Supabase channels + hook, not polling.**
+  `RealtimeBroadcastService` publishes KOT/table/order events to branch
+  topics, protected by Realtime RLS; the frontend's `useRealtime` hook
+  invalidates the matching TanStack Query cache. If you need a screen to
+  update live, wire into this pattern
   rather than adding a `setInterval` poll.
 
 ## Design bar

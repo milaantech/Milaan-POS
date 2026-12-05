@@ -1,0 +1,27 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "services": {
+    "backend": {
+      "root": "apps/backend",
+      "framework": "nestjs",
+      "buildCommand": "pnpm --filter @nodedr-restaurant/types build && pnpm --filter @nodedr-restaurant/backend build"
+    },
+    "web": {
+      "root": "apps/web",
+      "framework": "nextjs",
+      "buildCommand": "pnpm --filter @nodedr-restaurant/types build && pnpm --filter web build"
+    }
+  },
+  "rewrites": [
+    { "source": "/api", "destination": { "service": "backend" } },
+    { "source": "/api/(.*)", "destination": { "service": "backend" } },
+    { "source": "/(.*)", "destination": { "service": "web" } }
+  ],
+  "crons": [
+    { "path": "/api/cron/reports", "schedule": "* * * * *" },
+    { "path": "/api/cron/webhooks", "schedule": "* * * * *" },
+    { "path": "/api/cron/scheduled-orders", "schedule": "* * * * *" },
+    { "path": "/api/cron/verifactu", "schedule": "* * * * *" },
+    { "path": "/api/cron/webhook-cleanup", "schedule": "0 3 * * *" }
+  ]
+}
