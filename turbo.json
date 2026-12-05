@@ -1,6 +1,12 @@
 {
   "$schema": "https://turbo.build/schema.json",
   "ui": "tui",
+  "globalEnv": [
+    "POSTGRES_URL",
+    "DATABASE_URL",
+    "PRISMA_DATABASE_URL",
+    "DATABASE_URL_POOLED"
+  ],
   "tasks": {
     "build": {
       "dependsOn": ["^build"],

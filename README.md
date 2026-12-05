@@ -391,7 +391,9 @@ pnpm dev   # runs backend (:4001) and web (:1995) together via Turborepo
 This repository includes a [`vercel.json`](./vercel.json) for Vercel
 Services. It builds the shared types package before the backend and web
 services, and always runs pnpm from the monorepo root so workspace links are
-resolved correctly.
+resolved correctly. The root [`.npmrc`](./.npmrc) disables pnpm's implicit
+dependency re-install during package scripts; Vercel still performs the
+explicit frozen workspace install first.
 
 Before deploying:
 
@@ -403,6 +405,16 @@ pnpm --filter @nodedr-restaurant/types build
 pnpm --filter @nodedr-restaurant/backend build
 pnpm --filter web build
 ```
+
+If the Vercel project is configured as a normal monorepo project rather than
+Vercel Services, use these Build and Deployment settings:
+
+- Root Directory: repository root (`./`)
+- Install Command: `pnpm install --frozen-lockfile`
+- Build Command: `pnpm build`
+
+After changing these settings, redeploy once with **Use existing Build Cache**
+disabled so an old Turbo or pnpm state is not reused.
 
 The backend build generates Prisma Client automatically from
 `apps/backend/prisma/schema.prisma`; no database connection is required for
@@ -426,7 +438,8 @@ backend service and every other path is routed to Next.js. Do not set a
 persistent on Vercel; configure Supabase Storage and database backups for
 production use. Vercel Services are currently documented as a beta feature;
 if Services are unavailable in the account, deploy `apps/web` and
-`apps/backend` as separate projects and route `/api` to the backend URL.
+`apps/backend` as separate projects and route `/api` to the backend URL. The
+per-minute cron processing requires Vercel Pro or an external scheduler.
 
 Full setup detail, coding conventions, and the PR process are in
 [`CONTRIBUTING.md`](./CONTRIBUTING.md).
