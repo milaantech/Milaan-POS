@@ -4,12 +4,14 @@
     "backend": {
       "root": "apps/backend",
       "framework": "nestjs",
-      "buildCommand": "pnpm --filter @nodedr-restaurant/types build && pnpm --filter @nodedr-restaurant/backend build"
+      "installCommand": "cd ../.. && pnpm install --frozen-lockfile",
+      "buildCommand": "cd ../.. && pnpm --filter @nodedr-restaurant/types build && pnpm --filter @nodedr-restaurant/backend build"
     },
     "web": {
       "root": "apps/web",
       "framework": "nextjs",
-      "buildCommand": "pnpm --filter @nodedr-restaurant/types build && pnpm --filter web build"
+      "installCommand": "cd ../.. && pnpm install --frozen-lockfile",
+      "buildCommand": "cd ../.. && pnpm --filter @nodedr-restaurant/types build && pnpm --filter web build"
     }
   },
   "rewrites": [

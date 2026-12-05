@@ -15,7 +15,9 @@ describe('RealtimeBroadcastService', () => {
       .spyOn(globalThis, 'fetch')
       .mockResolvedValue(new Response(null, { status: 200 }));
     try {
-      await service.emitToBranch('branch-id', 'order.updated', { id: 'order-id' });
+      await service.emitToBranch('branch-id', 'order.updated', {
+        id: 'order-id',
+      });
 
       expect(fetchMock).toHaveBeenCalledWith(
         'https://example.supabase.co/realtime/v1/api/broadcast/branch%3Abranch-id/events/order.updated?private=true',

@@ -542,7 +542,9 @@ export class OrdersService {
       return result;
     });
 
-    await this.realtime.emitToBranch(branchId, 'order.updated', { id: orderId });
+    await this.realtime.emitToBranch(branchId, 'order.updated', {
+      id: orderId,
+    });
     return this.getOrder(branchId, updated.id);
   }
 
@@ -742,7 +744,9 @@ export class OrdersService {
       });
       await tx.order.deleteMany({ where: { id: { in: ids }, branchId } });
     });
-    await this.realtime.emitToBranch(branchId, 'order.deleted', { orderIds: ids });
+    await this.realtime.emitToBranch(branchId, 'order.deleted', {
+      orderIds: ids,
+    });
     return { deleted: ids.length };
   }
 
@@ -942,7 +946,9 @@ export class OrdersService {
     });
     await this.realtime.emitToBranch(branchId, 'kot.updated', { orderId });
     if (tableId) {
-      await this.realtime.emitToBranch(branchId, 'table.updated', { id: tableId });
+      await this.realtime.emitToBranch(branchId, 'table.updated', {
+        id: tableId,
+      });
     }
   }
 
@@ -1059,11 +1065,14 @@ export class OrdersService {
       }
     });
 
-    await this.realtime.emitToBranch(branchId, 'order.updated', { id: orderId });
+    await this.realtime.emitToBranch(branchId, 'order.updated', {
+      id: orderId,
+    });
     await this.realtime.emitToBranch(branchId, 'kot.updated', { orderId });
     if (moving) {
       for (const id of [order.tableId, dto.tableId]) {
-        if (id) await this.realtime.emitToBranch(branchId, 'table.updated', { id });
+        if (id)
+          await this.realtime.emitToBranch(branchId, 'table.updated', { id });
       }
     }
     await this.audit.record({
@@ -1132,7 +1141,9 @@ export class OrdersService {
       await this.recomputeTotals(tx, orderId);
     });
 
-    await this.realtime.emitToBranch(branchId, 'order.updated', { id: orderId });
+    await this.realtime.emitToBranch(branchId, 'order.updated', {
+      id: orderId,
+    });
     await this.realtime.emitToBranch(branchId, 'kot.updated', { orderId });
     await this.audit.record({
       userId,
@@ -1183,7 +1194,9 @@ export class OrdersService {
       await this.recomputeTotals(tx, orderId);
     });
 
-    await this.realtime.emitToBranch(branchId, 'order.updated', { id: orderId });
+    await this.realtime.emitToBranch(branchId, 'order.updated', {
+      id: orderId,
+    });
     await this.realtime.emitToBranch(branchId, 'kot.updated', { orderId });
     await this.audit.record({
       userId,
@@ -1853,6 +1866,15 @@ export class OrdersService {
           include: { stockReturns: true },
         });
         const byId = new Map(items.map((i) => [i.id, i]));
+        const returnedByItem = new Map(
+          items.map((item) => [
+            item.id,
+            item.stockReturns.reduce(
+              (sum, stockReturn) => sum + stockReturn.quantity,
+              0,
+            ),
+          ]),
+        );
         const lines: { menuItemId: string; quantity: number }[] = [];
         for (const ret of dto.returnedItems) {
           const item = byId.get(ret.orderItemId);
@@ -1861,10 +1883,7 @@ export class OrdersService {
               'Returned item does not belong to this order',
             );
           }
-          const alreadyReturned = item.stockReturns.reduce(
-            (sum, r) => sum + r.quantity,
-            0,
-          );
+          const alreadyReturned = returnedByItem.get(item.id) ?? 0;
           if (ret.quantity > item.quantity - alreadyReturned) {
             throw new BadRequestException(
               `Cannot return ${ret.quantity} x ${item.nameSnapshot} — only ${item.quantity - alreadyReturned} left to return`,
@@ -1877,7 +1896,7 @@ export class OrdersService {
               quantity: ret.quantity,
             },
           });
-          item.stockReturns.push({ quantity: ret.quantity } as never);
+          returnedByItem.set(item.id, alreadyReturned + ret.quantity);
           lines.push({ menuItemId: item.menuItemId, quantity: ret.quantity });
         }
         await this.inventory.restoreForReturn(
@@ -1903,7 +1922,9 @@ export class OrdersService {
       return created;
     });
 
-    await this.realtime.emitToBranch(branchId, 'order.updated', { id: orderId });
+    await this.realtime.emitToBranch(branchId, 'order.updated', {
+      id: orderId,
+    });
 
     await this.audit.record({
       userId,
@@ -2492,7 +2513,9 @@ export class OrdersService {
       otherLive ? null : order.tableId,
     );
     if (otherLive) {
-      await this.realtime.emitToBranch(branchId, 'order.updated', { id: order.id });
+      await this.realtime.emitToBranch(branchId, 'order.updated', {
+        id: order.id,
+      });
     }
     await this.audit.record({
       userId,

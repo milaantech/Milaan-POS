@@ -173,7 +173,9 @@ export class PublicMenuService {
     const request = await this.prisma.tableRequest.create({
       data: { branchId, tableId: table.id, type },
     });
-    await this.realtime.emitToBranch(branchId, 'table.request', { id: request.id });
+    await this.realtime.emitToBranch(branchId, 'table.request', {
+      id: request.id,
+    });
     const tableName = table.name ?? `Table ${table.number}`;
     try {
       await this.notifications.notifyByPermission(branchId, 'tables.manage', {

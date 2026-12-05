@@ -191,7 +191,9 @@ export class DeliveryService {
       data,
       include: ORDER_INCLUDE,
     });
-    await this.realtime.emitToBranch(branchId, 'order.updated', { id: orderId });
+    await this.realtime.emitToBranch(branchId, 'order.updated', {
+      id: orderId,
+    });
     void this.webhooks.emitForBranch(branchId, 'delivery.updated', {
       orderId,
       orderNumber: updated.orderNumber,

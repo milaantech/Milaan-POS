@@ -65,7 +65,9 @@ export class WaitlistService {
     await this.realtime.emitToBranch(branchId, 'waitlist.updated', {
       id: updated.id,
     });
-    await this.realtime.emitToBranch(branchId, 'table.updated', { id: tableId });
+    await this.realtime.emitToBranch(branchId, 'table.updated', {
+      id: tableId,
+    });
     return updated;
   }
 

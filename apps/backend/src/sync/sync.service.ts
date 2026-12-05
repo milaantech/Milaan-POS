@@ -426,7 +426,12 @@ export class SyncService implements OnModuleInit, OnModuleDestroy {
     let pushed = 0;
     const conflicts: ApplyResult['conflicts'] = [];
     try {
-      await this.testConnection(s.serverUrl!, s.apiKey!);
+      if (!s.serverUrl || !s.apiKey) {
+        throw new Error(
+          'Sync client is not configured with a server URL and API key',
+        );
+      }
+      await this.testConnection(s.serverUrl, s.apiKey);
 
       let since = s.lastPullSeq;
       for (;;) {

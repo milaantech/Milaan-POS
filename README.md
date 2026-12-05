@@ -386,6 +386,48 @@ cd apps/backend && npx prisma migrate dev && npx ts-node prisma/seed.ts && cd ..
 pnpm dev   # runs backend (:4001) and web (:1995) together via Turborepo
 ```
 
+### Vercel deployment
+
+This repository includes a [`vercel.json`](./vercel.json) for Vercel
+Services. It builds the shared types package before the backend and web
+services, and always runs pnpm from the monorepo root so workspace links are
+resolved correctly.
+
+Before deploying:
+
+```bash
+corepack enable
+corepack prepare pnpm@11.10.0 --activate
+CI=1 pnpm install --frozen-lockfile
+pnpm --filter @nodedr-restaurant/types build
+pnpm --filter @nodedr-restaurant/backend build
+pnpm --filter web build
+```
+
+The backend build generates Prisma Client automatically from
+`apps/backend/prisma/schema.prisma`; no database connection is required for
+that generation step.
+
+Set these values in the Vercel project environment (Preview and Production as
+appropriate):
+
+- `DATABASE_URL` — a reachable PostgreSQL connection string, preferably the
+  Supabase session-pooler URL.
+- `JWT_SECRET` — a unique random value of at least 32 characters.
+- `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`,
+  `SUPABASE_JWKS_URL`, and `SUPABASE_STORAGE_BUCKET`.
+- `CRON_SECRET` — a random value used to authenticate scheduled jobs.
+- `CORS_ORIGIN` — the deployed frontend origin, including `https://`.
+- `COOKIE_SECURE=true` and `NODE_ENV=production`.
+
+The frontend and backend share one public origin: `/api/*` is routed to the
+backend service and every other path is routed to Next.js. Do not set a
+`NEXT_PUBLIC_*` secret. Uploaded files and local filesystem backups are not
+persistent on Vercel; configure Supabase Storage and database backups for
+production use. Vercel Services are currently documented as a beta feature;
+if Services are unavailable in the account, deploy `apps/web` and
+`apps/backend` as separate projects and route `/api` to the backend URL.
+
 Full setup detail, coding conventions, and the PR process are in
 [`CONTRIBUTING.md`](./CONTRIBUTING.md).
 

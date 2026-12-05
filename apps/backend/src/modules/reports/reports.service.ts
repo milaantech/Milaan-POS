@@ -138,7 +138,8 @@ export class ReportsService {
           { n: number; sales: number; tax: number; disc: number; tips: number }
         >();
         for (const o of orders) {
-          const d = localDate(o.billedAt!, tz);
+          if (!o.billedAt) continue;
+          const d = localDate(o.billedAt, tz);
           const row = byDay.get(d) ?? {
             n: 0,
             sales: 0,
@@ -283,13 +284,19 @@ export class ReportsService {
         });
         return out(
           ['Order', 'Date', 'Discount', 'Coupon', 'Happy hour'],
-          orders.map((o) => [
-            o.orderNumber,
-            localDate(o.billedAt!, tz),
-            round2(Number(o.discountAmount)),
-            o.couponCode,
-            o.promotionName,
-          ]),
+          orders.flatMap((o) =>
+            o.billedAt
+              ? [
+                  [
+                    o.orderNumber,
+                    localDate(o.billedAt, tz),
+                    round2(Number(o.discountAmount)),
+                    o.couponCode,
+                    o.promotionName,
+                  ],
+                ]
+              : [],
+          ),
         );
       }
 
@@ -430,7 +437,7 @@ export class ReportsService {
         return out(
           ['Customer', 'Phone', 'Orders', 'Spend', 'Loyalty points'],
           g.map((r) => {
-            const p = byId.get(r.customerId!);
+            const p = r.customerId ? byId.get(r.customerId) : undefined;
             return [
               p?.name ?? '(no name)',
               p?.phone,
@@ -466,12 +473,13 @@ export class ReportsService {
         const returning = new Set(earlier.map((o) => o.customerId!));
         const byMonth = new Map<string, { n: Set<string>; r: Set<string> }>();
         for (const o of inRange) {
-          const m = localDate(o.billedAt!, tz).slice(0, 7);
+          if (!o.billedAt || !o.customerId) continue;
+          const m = localDate(o.billedAt, tz).slice(0, 7);
           const row = byMonth.get(m) ?? {
             n: new Set<string>(),
             r: new Set<string>(),
           };
-          (returning.has(o.customerId!) ? row.r : row.n).add(o.customerId!);
+          (returning.has(o.customerId) ? row.r : row.n).add(o.customerId);
           byMonth.set(m, row);
         }
         return out(
